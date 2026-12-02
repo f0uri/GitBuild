@@ -53,6 +53,21 @@ test("owner page is limited to connected devices, device toggles, and user-code 
   assert.ok(!owner.includes("btnDisconnect"));
 });
 
+test("upload and APK editor omit the requested explanatory lines and offer a custom app icon", () => {
+  const upload = sectionBetween('<section class="page" id="page-home"', '<!-- ===== PAGE: build ===== -->');
+  const apkEditor = sectionBetween('<section class="page" id="page-apk"', '<!-- ===== PAGE: settings ===== -->');
+  assert.doesNotMatch(upload, /<h3[^>]*>مشروع جديد/);
+  assert.ok(!upload.includes("ZIP لمشروع Android Gradle حقيقي"));
+  assert.ok(!upload.includes("مشروع Android Gradle (gradlew أو settings.gradle) · حتى 15MiB"));
+  assert.ok(!apkEditor.includes("يعمل المحرر محليًا. يمكنه استبدال الملفات"));
+  assert.ok(upload.includes('id="iconInput" accept="image/*"'));
+  assert.ok(upload.includes('id="iconPreview"'));
+  assert.match(upload, /id="btnPickIcon"[^>]*>تغيير الأيقونة<\/button>/);
+  assert.ok(!html.includes('<img src="docs/icon.png" alt="" />'));
+  assert.match(html, /prepareProjectZip\(selected\.source, selectedIcon\)/);
+  assert.match(html, /GitBuildProjectIcon\.applyToZip\(zip, resources\)/);
+});
+
 test("APK editor and Android file bridge allow large APKs with chunked native saving", () => {
   assert.match(html, /var MAX_APK_BYTES = 500 \* 1024 \* 1024/);
   assert.match(html, /var MAX_APK_UNCOMPRESSED_BYTES = 500 \* 1024 \* 1024/);
