@@ -104,3 +104,21 @@ test("GitHub social sign-in uses the same in-app WebView and redirects to device
   assert.match(html, /openGithubSignup\(\s*githubUserCode, githubVerificationUri, githubVerificationUriComplete\)/);
   assert.match(html, /window\.GitBuildBridge\.startGithubDeviceFlow\(window\.__gbToken\)/);
 });
+
+test("update prompt contains only its title, version, and two action buttons", () => {
+  const update = sectionBetween("<!-- تحديث التطبيق:", "<!-- محرر ملفات APK النصية -->");
+  const visibleText = update
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<svg\b[\s\S]*?<\/svg>/gi, "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  assert.equal(visibleText, "يتوفر تحديث لـ GitBuild لاحقًا تنزيل التحديث");
+  assert.match(update, /id="appUpdateVersion"/);
+  assert.match(update, /id="btnUpdateLater"[^>]*>لاحقًا<\/button>/);
+  assert.match(update, /id="btnDownloadUpdate"[^>]*>تنزيل التحديث<\/button>/);
+  assert.equal([...update.matchAll(/<button\b/g)].length, 2);
+  assert.doesNotMatch(html, /appUpdateNotes|appUpdateProgress|ما الجديد\؟|سيُنزل APK الرسمي/);
+  assert.match(html, /var buildLabel = "build " \+ info\.versionCode/);
+  assert.match(html, /versionName \? versionName \+ " · " \+ buildLabel : buildLabel/);
+});

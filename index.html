@@ -601,10 +601,6 @@
   .update-veil{z-index:52}
   .update-sheet{z-index:53}
   #appUpdateRow[hidden]{display:none}
-  .update-summary{margin:12px 0;padding:14px 15px;border-radius:18px;background:var(--soft-bg);border:1px solid var(--soft-brd)}
-  .update-summary b{display:block;font-size:14px}
-  .update-summary p{margin:6px 0 0;color:var(--ink-2);font-size:12.5px;line-height:1.8}
-  #appUpdateNotes{max-height:96px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
   #appUpdateStatusText{display:block;max-width:220px;line-height:1.6}
 
   /* toast */
@@ -1235,13 +1231,8 @@
           <div class="grab" aria-hidden="true"></div>
           <div class="gh-head">
             <span class="avatar" aria-hidden="true" style="display:grid;place-items:center;background:linear-gradient(150deg,#E9BE5A,#C9962E);color:#2e2103"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg></span>
-            <div><h3 id="appUpdateTitle">يتوفر تحديث لـ GitBuild</h3><p id="appUpdateVersion">إصدار جديد</p></div>
+            <div><h3 id="appUpdateTitle">يتوفر تحديث لـ GitBuild</h3><p id="appUpdateVersion"></p></div>
           </div>
-          <div class="update-summary">
-            <b>ما الجديد؟</b>
-            <p id="appUpdateNotes">يمكنك تنزيل التحديث وتثبيته بموافقتك.</p>
-          </div>
-          <p id="appUpdateProgress" role="status" style="min-height:20px;margin:8px 2px;color:var(--ink-2);font-size:12.5px;line-height:1.8"></p>
           <div class="row2" style="margin-top:14px">
             <button class="btn btn-ghost" id="btnUpdateLater" type="button">لاحقًا</button>
             <button class="btn btn-gold" id="btnDownloadUpdate" type="button">تنزيل التحديث</button>
@@ -3077,11 +3068,10 @@
   function showUpdatePrompt(info){
     if(!info || !info.versionCode) return;
     $("#appUpdateTitle").textContent = "يتوفر تحديث لـ GitBuild";
-    $("#appUpdateVersion").textContent = (info.versionName || "إصدار جديد") + " · build " + info.versionCode;
-    $("#appUpdateNotes").textContent = String(info.releaseNotes || "يتضمن هذا الإصدار تحسينات وإصلاحات.").trim();
-    $("#appUpdateProgress").textContent = "سيُنزل APK الرسمي، ثم يطلب Android موافقتك على التثبيت.";
+    var versionName = String(info.versionName || "").trim();
+    var buildLabel = "build " + info.versionCode;
+    $("#appUpdateVersion").textContent = versionName ? versionName + " · " + buildLabel : buildLabel;
     $("#btnDownloadUpdate").disabled = false;
-    $("#btnDownloadUpdate").textContent = "تنزيل التحديث";
     updateVeil.classList.add("open");
     updateSheet.classList.add("open");
   }
@@ -3117,23 +3107,16 @@
       var pct = Number(info.progress);
       var downloadText = isFinite(pct) && pct >= 0 ? "جارٍ تنزيل التحديث · " + Math.min(100, Math.round(pct)) + "%" : "جارٍ تنزيل التحديث…";
       setUpdateRow(downloadText, "تنزيل", "pill-used");
-      $("#appUpdateProgress").textContent = downloadText;
       $("#btnDownloadUpdate").disabled = true;
-      $("#btnDownloadUpdate").textContent = "جارٍ التنزيل…";
     }else if(info.status === "permission_required"){
       setUpdateRow("اسمح بالتثبيت من هذا المصدر ثم ارجع", "إذن", "pill-used");
-      $("#appUpdateProgress").textContent = "افتح إعداد السماح بتثبيت التطبيقات من GitBuild، ثم وافق على التثبيت.";
     }else if(info.status === "install_prompt"){
       setUpdateRow("بانتظار موافقتك في Android", "التثبيت", "pill-used");
-      $("#appUpdateProgress").textContent = "راجع نافذة Android واضغط تثبيت لإكمال التحديث.";
     }else if(info.status === "downloaded"){
       setUpdateRow("تم التنزيل؛ افتح نافذة Android للتثبيت", "جاهز", "pill-free");
-      $("#appUpdateProgress").textContent = "اكتمل التنزيل. أكّد التثبيت في نافذة Android.";
     }else if(info.status === "download_error"){
       setUpdateRow("تعذّر التنزيل؛ حاول مجددًا", "خطأ", "pill-revoked");
-      $("#appUpdateProgress").textContent = "تحقق من اتصال الإنترنت ثم أعد المحاولة.";
       $("#btnDownloadUpdate").disabled = false;
-      $("#btnDownloadUpdate").textContent = "إعادة المحاولة";
     }else if(info.status === "error"){
       setUpdateRow("تعذّر فحص التحديثات؛ تحقق من الإنترنت", "إعادة", "pill-revoked");
       try{ localStorage.removeItem("gb_update_checked_at"); }catch(e){}
@@ -3149,8 +3132,6 @@
       return;
     }
     this.disabled = true;
-    this.textContent = "جارٍ بدء التنزيل…";
-    $("#appUpdateProgress").textContent = "جارٍ الاتصال بـ GitHub وتنزيل النسخة الرسمية…";
     window.GitBuildBridge.downloadAndInstallUpdate(updateState.assetUrl, Number(updateState.versionCode));
   });
   function checkAppUpdates(manual){
