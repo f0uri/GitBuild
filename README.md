@@ -1,6 +1,6 @@
 # GitBuild
 
-تطبيق GitBuild — واجهة عربية لبناء تطبيقات APK، منقولة كما هي من ملف التصميم.
+تطبيق GitBuild — واجهة عربية لإدارة مستودعات GitHub وبناء تطبيقات Android.
 المشروع يعمل بطريقتين من المصدر نفسه (`index.html`):
 
 1. **تطبيق ويب ثابت** يعمل في المتصفح.
@@ -27,22 +27,37 @@ npm run build
 
 ينتج `dist/index.html` جاهزًا للنشر على أي استضافة ثابتة.
 
-## بناء APK
+## بناء APK وتحديث التطبيق
 
-البناء يتم على GitHub Actions لأنه يحتاج Android SDK:
+يُبنى التطبيق عبر GitHub Actions في `.github/workflows/android.yml`:
 
-- workflow: `.github/workflows/android.yml`
-- الناتج: `GitBuild.apk` (debug signed، قابل للتثبيت مباشرة)
-- يُرفع كـ artifact باسم `GitBuild-apk`، ويُنشر في Releases برابط تنزيل مباشر.
+- طلبات السحب تُبنى كـ Debug للاختبار.
+- دفعات الفرع و`workflow_dispatch` تُبنى كـ Release، ثم تُنشر `GitBuild.apk` في GitHub Releases.
+- يزداد `versionCode` تلقائيًا مع كل تشغيل للبناء، ويتحقق التطبيق من أحدث Release عند فتحه وكل 6 ساعات تقريبًا.
+- عند توفر تحديث، يعرض التطبيق نافذة داخلية؛ تنزيل الملف لا يبدأ إلا بعد الضغط، ثم يطلب Android موافقتك على التثبيت. قد يطلب Android السماح مرة واحدة بتثبيت التطبيقات من GitBuild.
+- احتفظ بمفتاح التوقيع نفسه في كل إصدار؛ تغيير المفتاح يمنع Android من قبول التحديث فوق التطبيق المثبّت.
 
-للبناء محليًا يلزم Android SDK وGradle 8.7 وJDK 17:
+### إعداد التوقيع (مرة واحدة)
+
+أضف الأسرار التالية في **GitHub → Settings → Secrets and variables → Actions**. لا تضع المفتاح أو كلمات المرور في المستودع:
+
+- `ANDROID_KEYSTORE_BASE64`: ملف keystore كاملًا بصيغة Base64 (مثلًا على Linux: `base64 -w0 release-key.jks`).
+- `ANDROID_KEYSTORE_PASSWORD`: كلمة مرور ملف keystore.
+- `ANDROID_KEY_ALIAS`: اسم المفتاح داخل الملف.
+- `ANDROID_KEY_PASSWORD`: كلمة مرور المفتاح.
+
+لن يُنشر APK Release إذا لم تتوفر هذه الأسرار أو تعذّر توقيعه. يحتفظ إصدار GitHub Actions أيضًا بنسخة Artifact باسم `GitBuild-apk`.
+
+> **الانتقال من APK السابق:** الإصدارات السابقة بُنيت كـ Debug بمفتاح مؤقت من GitHub Actions، لذلك يلزم حذف تلك النسخة مرة واحدة قبل تثبيت أول APK Release. قد يؤدي الحذف إلى طلب كود التفعيل وربط GitHub مجددًا؛ بعد تثبيت أول Release، تقبل التحديثات التالية التثبيت فوقه بالمفتاح الثابت.
+
+للبناء المحلي للاختبار يلزم Android SDK وGradle 8.7 وJDK 17:
 
 ```bash
 cd android
 gradle :app:assembleDebug
 ```
 
-الناتج: `android/app/build/outputs/apk/debug/app-debug.apk`.
+الناتج: `android/app/build/outputs/apk/debug/app-debug.apk`. يتطلب بناء Release محليًا ضبط متغيرات بيئة keystore نفسها التي يستخدمها workflow.
 
 ## بنية مشروع أندرويد
 
@@ -63,4 +78,4 @@ gradle :app:assembleDebug
 4. ينشئ التطبيق مستودعًا في حسابك (خاص افتراضيًا ما لم تختر العام)، ويرفع ZIP وworkflow ويشغّل GitHub Actions.
 5. يعرض حالة البناء الفعلية ويتيح تنزيل APK Artifact (الاحتفاظ به 30 يومًا).
 
-الـ Workflow الحالي يُنتج APK Debug؛ توقيع Release الخاص وR8 وPlay Integrity ليست مهيأة في هذا التغيير.
+APK الخاص بتطبيق GitBuild نفسه يُوقَّع بمفتاح Release الثابت أعلاه؛ أما ملفات APK التي يبنيها لمشاريع المستخدمين فتتبع إعدادات workflow الخاص بكل مشروع، وقد تكون Debug ما لم يضبط مالك المشروع توقيعه.

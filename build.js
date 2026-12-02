@@ -12,6 +12,10 @@ for (const file of ["index.html"]) {
   fs.copyFileSync(path.join(root, file), path.join(dist, file));
 }
 
+const docs = path.join(dist, "docs");
+fs.mkdirSync(docs, { recursive: true });
+fs.copyFileSync(path.join(root, "docs", "icon.png"), path.join(docs, "icon.png"));
+
 // يمنع Jekyll من تجاهل الملفات على GitHub Pages.
 fs.writeFileSync(path.join(dist, ".nojekyll"), "");
 

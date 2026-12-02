@@ -1,15 +1,22 @@
 package com.f0uri.gitbuild;
 
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -19,11 +26,23 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * غلاف أندرويد رقيق حول واجهة GitBuild: يحمّل index.html من assets كما هو،
@@ -33,9 +52,17 @@ public class MainActivity extends Activity {
 
     private static final int REQ_FILE = 1001;
     private static final int REQ_LEGACY_STORAGE = 1002;
+    private static final int REQ_INSTALL_PERMISSION = 1003;
+    private static final String RELEASES_API_URL = "https://api.github.com/repos/f0uri/GitBuild/releases/latest";
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
+    private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private volatile boolean updateCheckRunning = false;
+    private long activeUpdateDownloadId = -1L;
+    private int activeUpdateVersionCode = 0;
+    private Uri pendingInstallUri;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -73,6 +100,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 injectDownloadBridge();
+                resumePendingUpdateDownload();
             }
         });
 
@@ -122,6 +150,16 @@ public class MainActivity extends Activity {
             @android.webkit.JavascriptInterface
             public void saveFile(final String name, final String base64) {
                 runOnUiThread(() -> saveToDownloads(name, base64));
+            }
+
+            @android.webkit.JavascriptInterface
+            public void checkForUpdates() {
+                checkForLatestRelease();
+            }
+
+            @android.webkit.JavascriptInterface
+            public void downloadAndInstallUpdate(final String url, final int versionCode) {
+                runOnUiThread(() -> enqueueUpdateDownload(url, versionCode));
             }
         }, "GitBuildBridge");
 
@@ -173,6 +211,313 @@ public class MainActivity extends Activity {
         web.evaluateJavascript(js, null);
     }
 
+    /** يتحقق من أحدث إصدار منشور دون وضع أي رمز وصول داخل التطبيق. */
+    private synchronized void checkForLatestRelease() {
+        if (updateCheckRunning) return;
+        updateCheckRunning = true;
+        updateExecutor.execute(this::fetchLatestRelease);
+    }
+
+    private void fetchLatestRelease() {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(RELEASES_API_URL).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(12000);
+            connection.setRequestProperty("Accept", "application/vnd.github+json");
+            connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
+            connection.setRequestProperty("User-Agent", "GitBuild-Android-Updater");
+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                throw new IOException("GitHub Releases request failed");
+            }
+
+            StringBuilder responseText = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) responseText.append(line);
+            }
+
+            JSONObject release = new JSONObject(responseText.toString());
+            String tag = release.optString("tag_name", "");
+            String body = release.optString("body", "");
+            int latestVersionCode = readReleaseVersionCode(tag, body);
+            int installedVersionCode = getInstalledVersionCode();
+            JSONObject update = new JSONObject();
+            if (latestVersionCode <= installedVersionCode) {
+                update.put("status", "current");
+                update.put("currentVersionCode", installedVersionCode);
+                update.put("currentVersionName", getInstalledVersionName());
+                notifyUpdateUi(update);
+                return;
+            }
+
+            String assetUrl = findReleaseAssetUrl(release.optJSONArray("assets"));
+            if (!isTrustedUpdateAsset(assetUrl, latestVersionCode)) {
+                throw new IOException("Release APK asset is missing or untrusted");
+            }
+
+            String versionName = readReleaseVersionName(body);
+            if (versionName.isEmpty()) versionName = release.optString("name", "GitBuild " + latestVersionCode);
+            update.put("status", "available");
+            update.put("versionCode", latestVersionCode);
+            update.put("versionName", versionName);
+            update.put("currentVersionCode", installedVersionCode);
+            update.put("assetUrl", assetUrl);
+            update.put("releaseNotes", cleanReleaseNotes(body));
+            notifyUpdateUi(update);
+        } catch (Exception ignored) {
+            notifyUpdateStatus("error");
+        } finally {
+            if (connection != null) connection.disconnect();
+            synchronized (this) {
+                updateCheckRunning = false;
+            }
+        }
+    }
+
+    private int readReleaseVersionCode(String tag, String body) {
+        Matcher tagMatcher = Pattern.compile("^apk-v(\\d+)$").matcher(tag);
+        if (tagMatcher.matches()) return Integer.parseInt(tagMatcher.group(1));
+        Matcher bodyMatcher = Pattern.compile("(?m)^Version-Code:\\s*(\\d+)\\s*$").matcher(body);
+        return bodyMatcher.find() ? Integer.parseInt(bodyMatcher.group(1)) : -1;
+    }
+
+    private String readReleaseVersionName(String body) {
+        Matcher matcher = Pattern.compile("(?m)^Version-Name:\\s*(.+?)\\s*$").matcher(body);
+        return matcher.find() ? matcher.group(1).trim() : "";
+    }
+
+    private String cleanReleaseNotes(String body) {
+        String notes = body.replaceAll("(?m)^(Version-Code|Version-Name|Commit):.*(?:\\R|$)", "").trim();
+        if (notes.length() > 1600) notes = notes.substring(0, 1600) + "…";
+        return notes;
+    }
+
+    private String findReleaseAssetUrl(JSONArray assets) {
+        if (assets == null) return "";
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.optJSONObject(i);
+            if (asset != null && "GitBuild.apk".equals(asset.optString("name"))) {
+                return asset.optString("browser_download_url", "");
+            }
+        }
+        return "";
+    }
+
+    private boolean isTrustedUpdateAsset(String rawUrl, int versionCode) {
+        try {
+            Uri uri = Uri.parse(rawUrl);
+            String expectedPath = "/f0uri/GitBuild/releases/download/apk-v" + versionCode + "/GitBuild.apk";
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && "github.com".equalsIgnoreCase(uri.getHost())
+                    && expectedPath.equals(uri.getPath());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private int getInstalledVersionCode() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            long versionCode = Build.VERSION.SDK_INT >= 28
+                    ? info.getLongVersionCode()
+                    : info.versionCode;
+            return (int) Math.min(Integer.MAX_VALUE, versionCode);
+        } catch (PackageManager.NameNotFoundException ignored) {
+            return 0;
+        }
+    }
+
+    private String getInstalledVersionName() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info.versionName == null ? "" : info.versionName;
+        } catch (PackageManager.NameNotFoundException ignored) {
+            return "";
+        }
+    }
+
+    private void notifyUpdateStatus(String status) {
+        JSONObject event = new JSONObject();
+        try {
+            event.put("status", status);
+        } catch (Exception ignored) {
+            // JSONObject construction cannot fail for a constant status string.
+        }
+        notifyUpdateUi(event);
+    }
+
+    private void notifyUpdateUi(JSONObject event) {
+        final String jsonString = JSONObject.quote(event.toString());
+        runOnUiThread(() -> {
+            if (web == null) return;
+            String js = "if(window.__gitBuildUpdateAvailable){window.__gitBuildUpdateAvailable(JSON.parse("
+                    + jsonString + "));}";
+            web.evaluateJavascript(js, null);
+        });
+    }
+
+    private void enqueueUpdateDownload(String rawUrl, int versionCode) {
+        if (versionCode <= getInstalledVersionCode() || !isTrustedUpdateAsset(rawUrl, versionCode)) {
+            notifyUpdateStatus("download_error");
+            return;
+        }
+        if (activeUpdateDownloadId >= 0 && activeUpdateVersionCode == versionCode) {
+            notifyDownloadProgress(-1);
+            return;
+        }
+
+        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (manager == null) {
+            notifyUpdateStatus("download_error");
+            return;
+        }
+        if (activeUpdateDownloadId >= 0) manager.remove(activeUpdateDownloadId);
+
+        try {
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(rawUrl));
+            request.setTitle("GitBuild " + versionCode);
+            request.setDescription("جارٍ تنزيل تحديث التطبيق");
+            request.setMimeType("application/vnd.android.package-archive");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setAllowedOverMetered(true);
+            request.setAllowedOverRoaming(false);
+            String fileName = "GitBuild-update-v" + versionCode + "-" + System.currentTimeMillis() + ".apk";
+            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fileName);
+            activeUpdateVersionCode = versionCode;
+            activeUpdateDownloadId = manager.enqueue(request);
+            getPreferences(MODE_PRIVATE).edit()
+                    .putLong("update_download_id", activeUpdateDownloadId)
+                    .putInt("update_download_version", versionCode)
+                    .apply();
+            notifyDownloadProgress(-1);
+            monitorUpdateDownload(activeUpdateDownloadId);
+        } catch (Exception ignored) {
+            activeUpdateDownloadId = -1L;
+            activeUpdateVersionCode = 0;
+            clearSavedUpdateDownload();
+            notifyUpdateStatus("download_error");
+        }
+    }
+
+    private void resumePendingUpdateDownload() {
+        if (activeUpdateDownloadId >= 0) return;
+        long savedId = getPreferences(MODE_PRIVATE).getLong("update_download_id", -1L);
+        int savedVersion = getPreferences(MODE_PRIVATE).getInt("update_download_version", 0);
+        if (savedId < 0 || savedVersion <= getInstalledVersionCode()) {
+            clearSavedUpdateDownload();
+            return;
+        }
+        activeUpdateDownloadId = savedId;
+        activeUpdateVersionCode = savedVersion;
+        monitorUpdateDownload(savedId);
+    }
+
+    private void clearSavedUpdateDownload() {
+        getPreferences(MODE_PRIVATE).edit()
+                .remove("update_download_id")
+                .remove("update_download_version")
+                .apply();
+    }
+
+    private void monitorUpdateDownload(long downloadId) {
+        if (downloadId != activeUpdateDownloadId) return;
+        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (manager == null) {
+            failUpdateDownload(downloadId);
+            return;
+        }
+
+        int status;
+        long downloaded;
+        long total;
+        try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(downloadId))) {
+            if (cursor == null || !cursor.moveToFirst()) {
+                failUpdateDownload(downloadId);
+                return;
+            }
+            status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+            total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+        } catch (Exception ignored) {
+            failUpdateDownload(downloadId);
+            return;
+        }
+
+        if (status == DownloadManager.STATUS_SUCCESSFUL) {
+            activeUpdateDownloadId = -1L;
+            activeUpdateVersionCode = 0;
+            clearSavedUpdateDownload();
+            Uri apkUri = manager.getUriForDownloadedFile(downloadId);
+            if (apkUri == null) {
+                notifyUpdateStatus("download_error");
+                return;
+            }
+            notifyUpdateStatus("downloaded");
+            requestInstallPermissionOrLaunch(apkUri);
+        } else if (status == DownloadManager.STATUS_FAILED) {
+            failUpdateDownload(downloadId);
+        } else {
+            int progress = total > 0 ? (int) Math.min(100L, downloaded * 100L / total) : -1;
+            notifyDownloadProgress(progress);
+            mainHandler.postDelayed(() -> monitorUpdateDownload(downloadId), 1000);
+        }
+    }
+
+    private void notifyDownloadProgress(int progress) {
+        JSONObject event = new JSONObject();
+        try {
+            event.put("status", "downloading");
+            event.put("progress", progress);
+        } catch (Exception ignored) {
+            // Values are local integers and cannot make JSONObject fail.
+        }
+        notifyUpdateUi(event);
+    }
+
+    private void failUpdateDownload(long downloadId) {
+        activeUpdateDownloadId = -1L;
+        activeUpdateVersionCode = 0;
+        clearSavedUpdateDownload();
+        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (manager != null && downloadId >= 0) manager.remove(downloadId);
+        notifyUpdateStatus("download_error");
+    }
+
+    private void requestInstallPermissionOrLaunch(Uri apkUri) {
+        pendingInstallUri = apkUri;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            notifyUpdateStatus("permission_required");
+            try {
+                Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivityForResult(settingsIntent, REQ_INSTALL_PERMISSION);
+            } catch (ActivityNotFoundException ignored) {
+                Toast.makeText(this, "اسمح لـ GitBuild بتثبيت التطبيقات من إعدادات Android", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        launchPackageInstaller(apkUri);
+    }
+
+    private void launchPackageInstaller(Uri apkUri) {
+        try {
+            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            installIntent.setClipData(ClipData.newRawUri("GitBuild update", apkUri));
+            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(installIntent);
+            notifyUpdateStatus("install_prompt");
+        } catch (ActivityNotFoundException ignored) {
+            notifyUpdateStatus("download_error");
+            Toast.makeText(this, "تعذّر فتح أداة تثبيت Android", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void saveToDownloads(String name, String base64) {
         try {
             byte[] data = Base64.decode(base64, Base64.DEFAULT);
@@ -218,6 +563,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_INSTALL_PERMISSION) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && getPackageManager().canRequestPackageInstalls()
+                    && pendingInstallUri != null) {
+                launchPackageInstaller(pendingInstallUri);
+            } else {
+                notifyUpdateStatus("permission_required");
+            }
+            return;
+        }
         if (requestCode != REQ_FILE) return;
 
         Uri[] result = null;
@@ -251,8 +606,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        updateExecutor.shutdownNow();
+        mainHandler.removeCallbacksAndMessages(null);
         if (web != null) {
             web.destroy();
+            web = null;
         }
         super.onDestroy();
     }

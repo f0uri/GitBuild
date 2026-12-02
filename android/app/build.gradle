@@ -2,6 +2,11 @@ plugins {
     id "com.android.application"
 }
 
+def githubRunNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInteger()
+def generatedVersionCode = githubRunNumber > 0 ? githubRunNumber + 2 : 3
+def generatedVersionName = githubRunNumber > 0 ? "1.2.${githubRunNumber}" : "1.2.0"
+def releaseStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+
 android {
     namespace "com.f0uri.gitbuild"
     compileSdk 34
@@ -11,12 +16,24 @@ android {
         applicationId "com.f0uri.gitbuild"
         minSdk 23
         targetSdk 34
-        versionCode 2
-        versionName "1.1"
+        versionCode generatedVersionCode
+        versionName generatedVersionName
+    }
+
+    signingConfigs {
+        release {
+            if (releaseStorePath) {
+                storeFile file(releaseStorePath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
@@ -28,9 +45,12 @@ android {
     }
 }
 
-// يبقي مصدر الواجهة ملفًا واحدًا في جذر المستودع، وي نسخه إلى assets عند البناء.
+// يبقي مصدر الواجهة في جذر المستودع، وينسخ أيقونة الواجهة إلى WebView.
 tasks.register("copyWebAssets", Copy) {
     from("${rootDir}/../index.html")
+    from("${rootDir}/../docs/icon.png") {
+        into("docs")
+    }
     into("${projectDir}/src/main/assets")
 }
 

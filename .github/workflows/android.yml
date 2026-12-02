@@ -5,11 +5,15 @@ on:
     branches: ["**"]
     paths:
       - "index.html"
+      - "docs/icon.png"
+      - "build.js"
       - "android/**"
       - ".github/workflows/android.yml"
   pull_request:
     paths:
       - "index.html"
+      - "docs/icon.png"
+      - "build.js"
       - "android/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
@@ -32,38 +36,86 @@ jobs:
         with:
           gradle-version: "8.7"
 
+      - name: Set monotonic Android version
+        run: |
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 2))
+          VERSION_NAME="1.2.${GITHUB_RUN_NUMBER}"
+          echo "GITBUILD_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "GITBUILD_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "الإصدار: $VERSION_NAME (versionCode $VERSION_CODE)"
+
+      - name: Prepare release signing key
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for secret_name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!secret_name:-}" ]; then
+              echo "::error title=Missing Android signing secret::$secret_name is required to publish an updateable Release APK."
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/gitbuild-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
       - name: Build APK
         working-directory: android
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
-
-      - name: Prepare APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk GitBuild.apk
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            gradle :app:assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk ../GitBuild.apk
+          else
+            gradle :app:assembleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk ../GitBuild.apk
+          fi
+
+      - name: Verify and prepare APK
+        run: |
           ls -lh GitBuild.apk
-          unzip -l GitBuild.apk | grep -E 'AndroidManifest.xml|classes.dex|assets/index.html|res/mipmap' | head -20
+          unzip -l GitBuild.apk | grep -E 'AndroidManifest.xml|classes.dex|assets/index.html|assets/docs/icon.png|res/mipmap' | head -24
           unzip -l GitBuild.apk | grep -q 'assets/index.html'
+          unzip -l GitBuild.apk | grep -q 'assets/docs/icon.png'
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs GitBuild.apk
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: GitBuild-apk
           path: GitBuild.apk
+          if-no-files-found: error
 
-      - name: Publish release
+      - name: Publish update release
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="apk-${GITHUB_SHA::7}"
+          TAG="apk-v${GITBUILD_VERSION_CODE}"
+          TITLE="GitBuild ${GITBUILD_VERSION_NAME}"
+          NOTES=$(printf 'نسخة Release موقعة بمفتاح GitBuild الثابت؛ يمكن تثبيت التحديث فوق النسخة السابقة.\n\nVersion-Code: %s\nVersion-Name: %s\nCommit: %s' "$GITBUILD_VERSION_CODE" "$GITBUILD_VERSION_NAME" "$GITHUB_SHA")
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" GitBuild.apk --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
           else
             gh release create "$TAG" GitBuild.apk \
-              --title "GitBuild APK ${GITHUB_SHA::7}" \
-              --notes "APK حقيقي (WebView) مبني من commit $GITHUB_SHA"
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest
           fi
           echo "APK_URL=https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/GitBuild.apk" >> "$GITHUB_ENV"
 
       - name: Summary
         if: github.event_name != 'pull_request'
         run: |
-          echo "رابط التنزيل: $APK_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "إصدار GitBuild: $GITBUILD_VERSION_NAME (versionCode $GITBUILD_VERSION_CODE)" >> "$GITHUB_STEP_SUMMARY"
+          echo "رابط APK: $APK_URL" >> "$GITHUB_STEP_SUMMARY"
