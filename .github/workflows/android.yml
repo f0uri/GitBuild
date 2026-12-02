@@ -77,12 +77,24 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          BUILD_LOG="$RUNNER_TEMP/gitbuild-apk-build.log"
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            gradle :app:assembleDebug --no-daemon --stacktrace
-            cp app/build/outputs/apk/debug/app-debug.apk ../GitBuild.apk
+            if gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee "$BUILD_LOG"; then
+              cp app/build/outputs/apk/debug/app-debug.apk ../GitBuild.apk
+            else
+              BUILD_STATUS=$?
+            fi
           else
-            gradle :app:assembleRelease --no-daemon --stacktrace
-            cp app/build/outputs/apk/release/app-release.apk ../GitBuild.apk
+            if gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee "$BUILD_LOG"; then
+              cp app/build/outputs/apk/release/app-release.apk ../GitBuild.apk
+            else
+              BUILD_STATUS=$?
+            fi
+          fi
+          if [ "${BUILD_STATUS:-0}" -ne 0 ]; then
+            DIAGNOSTICS="$(tail -c 6000 "$BUILD_LOG" | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+            echo "::error title=Gradle APK build diagnostics::$DIAGNOSTICS"
+            exit "$BUILD_STATUS"
           fi
 
       - name: Verify and prepare APK
