@@ -1218,6 +1218,10 @@
             <button class="btn btn-ghost" id="btnCancelAuth" type="button">إلغاء</button>
             <button class="btn btn-gold" id="btnAuthorize" type="button">ربط</button>
           </div>
+          <button class="btn btn-ghost" id="btnGoogleGithubLogin" type="button" style="width:100%;margin-top:10px">
+            <span aria-hidden="true" style="font-weight:800;color:#4285F4;font-family:Arial,sans-serif">G</span>
+            تسجيل الدخول بجوجل
+          </button>
         </div>
 
         <!-- تحديث التطبيق: التنزيل من GitHub ثم تأكيد التثبيت من Android -->
@@ -1714,7 +1718,8 @@
 
   /* ---------- Native Android GitHub Device Flow ---------- */
   var veil = $("#sheetVeil"), sheet = $("#oauthSheet");
-  var githubFlowActive = false, githubVerificationUri = "";
+  var githubFlowActive = false, githubVerificationUri = "", githubVerificationUriComplete = "";
+  var githubUserCode = "", githubSignupPending = false;
   var githubUser = null;
   function updateGithubAccount(account){
     githubUser = account || null;
@@ -1744,6 +1749,10 @@
     $("#githubAuthPanel").hidden = true;
     $("#githubUserCode").textContent = "";
     githubVerificationUri = "";
+    githubVerificationUriComplete = "";
+    githubUserCode = "";
+    githubSignupPending = false;
+    $("#btnGoogleGithubLogin").disabled = false;
     $("#btnAuthorize").disabled = false;
     $("#btnAuthorize").textContent = "ربط";
     $("#btnCancelAuth").textContent = "إلغاء";
@@ -1754,6 +1763,9 @@
   function cancelGithubPolling(){
     githubFlowActive = false;
     githubVerificationUri = "";
+    githubVerificationUriComplete = "";
+    githubUserCode = "";
+    githubSignupPending = false;
     try {
       if(window.GitBuildBridge && window.GitBuildBridge.cancelGithubDeviceFlow){
         window.GitBuildBridge.cancelGithubDeviceFlow();
@@ -1787,11 +1799,19 @@
     if(event.status === "device_code"){
       githubFlowActive = true;
       githubVerificationUri = event.verificationUri || "https://github.com/login/device";
-      $("#githubUserCode").textContent = event.userCode || "—";
+      githubVerificationUriComplete = event.verificationUriComplete || "";
+      githubUserCode = event.userCode || "";
+      $("#githubUserCode").textContent = githubUserCode || "—";
       $("#githubAuthPanel").hidden = false;
       $("#btnCancelAuth").textContent = "إلغاء الربط";
       button.disabled = false;
       button.textContent = "ربط";
+      $("#btnGoogleGithubLogin").disabled = false;
+      $("#btnGoogleGithubLogin").textContent = "تسجيل الدخول بجوجل";
+      if(githubSignupPending){
+        githubSignupPending = false;
+        openGithubSignup();
+      }
       return;
     }
     if(event.status === "pending") return;
@@ -1800,16 +1820,22 @@
       if(account.login) completeGithubConnection(account);
       else {
         githubFlowActive = false;
+        githubSignupPending = false;
         button.disabled = false;
         button.textContent = "ربط";
+        $("#btnGoogleGithubLogin").disabled = false;
+        $("#btnGoogleGithubLogin").textContent = "تسجيل الدخول بجوجل";
         toast("لم يعِد خادم التفعيل اسم الحساب");
       }
       return;
     }
     if(event.status === "error"){
       githubFlowActive = false;
+      githubSignupPending = false;
       button.disabled = false;
       button.textContent = "ربط";
+      $("#btnGoogleGithubLogin").disabled = false;
+      $("#btnGoogleGithubLogin").textContent = "تسجيل الدخول بجوجل";
       $("#btnCancelAuth").textContent = "إلغاء";
       toast(event.message || "لم يكتمل ربط GitHub");
     }
@@ -1824,6 +1850,36 @@
       }
     } catch(e){ toast("تعذّر فتح صفحة GitHub للتحقق"); }
   }
+  function openGithubSignup(){
+    if(!githubFlowActive || !githubUserCode) return;
+    try {
+      if(window.GitBuildBridge && window.GitBuildBridge.openGithubSignup){
+        window.GitBuildBridge.openGithubSignup(
+          githubUserCode, githubVerificationUri, githubVerificationUriComplete);
+      } else {
+        toast("تسجيل الدخول بجوجل متاح داخل تطبيق Android فقط");
+      }
+    } catch(e){ toast("تعذّر فتح تسجيل الدخول بجوجل"); }
+  }
+  $("#btnGoogleGithubLogin").addEventListener("click", function(){
+    if(githubFlowActive){ openGithubSignup(); return; }
+    if(!gbApi() || !window.__gbToken){ toast("انتهت جلسة التفعيل — أعد تفعيل التطبيق"); return; }
+    if(!window.GitBuildBridge || !window.GitBuildBridge.startGithubDeviceFlow){
+      toast("تسجيل الدخول بجوجل متاح داخل تطبيق Android فقط");
+      return;
+    }
+    githubSignupPending = true;
+    $("#btnGoogleGithubLogin").disabled = true;
+    $("#btnGoogleGithubLogin").textContent = "جارٍ تجهيز تسجيل الدخول…";
+    try {
+      window.GitBuildBridge.startGithubDeviceFlow(window.__gbToken);
+    } catch(e){
+      githubSignupPending = false;
+      $("#btnGoogleGithubLogin").disabled = false;
+      $("#btnGoogleGithubLogin").textContent = "تسجيل الدخول بجوجل";
+      toast("تعذّر بدء تفويض GitHub على Android");
+    }
+  });
   function flashGithubCodeCopied(){
     var copyButton = $("#btnCopyGithubCode");
     copyButton.textContent = "تم النسخ";

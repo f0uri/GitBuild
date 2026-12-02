@@ -13,7 +13,7 @@ function sectionBetween(startMarker, endMarker) {
   return html.slice(start, end);
 }
 
-test("GitHub auth sheet has only the code/copy/link/cancel controls and no explanatory copy", () => {
+test("GitHub auth sheet includes code/copy/link/cancel and social sign-in controls", () => {
   const sheet = sectionBetween("<!-- نافذة ربط GitHub المختصرة -->", "<!-- تحديث التطبيق:");
   assert.match(sheet, /<h3 id="githubAuthTitle"[^>]*>ربط حساب GitHub<\/h3>/);
   assert.match(sheet, /<div id="githubAuthPanel" hidden/);
@@ -21,7 +21,8 @@ test("GitHub auth sheet has only the code/copy/link/cancel controls and no expla
   assert.match(sheet, /id="btnCopyGithubCode"[^>]*>نسخ الكود<\/button>/);
   assert.match(sheet, /id="btnAuthorize"[^>]*>ربط<\/button>/);
   assert.match(sheet, /id="btnCancelAuth"[^>]*>إلغاء<\/button>/);
-  assert.equal([...sheet.matchAll(/<button\b/g)].length, 3, "only copy, link, and cancel buttons exist in the sheet");
+  assert.match(sheet, /id="btnGoogleGithubLogin"[^>]*>[\s\S]*?تسجيل الدخول بجوجل[\s\S]*?<\/button>/);
+  assert.equal([...sheet.matchAll(/<button\b/g)].length, 4, "copy, link, cancel, and social sign-in buttons exist in the sheet");
   for (const removed of [
     "Device Flow أصلي على Android",
     "أدخل هذا الرمز في صفحة GitHub",
@@ -87,4 +88,14 @@ test("GitHub device verification is opened only in the in-app WebView", () => {
   assert.match(activity, /private void showGithubVerificationDialog\(String url\)/);
   assert.match(activity, /browser\.setWebViewClient\(new WebViewClient\(\)/);
   assert.match(activity, /private boolean isAllowedGithubVerificationNavigation\(Uri uri\)/);
+});
+
+test("GitHub social sign-in uses the same in-app WebView and redirects to device verification", () => {
+  assert.match(activity, /public void openGithubSignup\(final String userCode, final String verificationUri,[\s\S]*?showGithubSignupDialog/);
+  assert.match(activity, /showGithubWebDialog\("https:\/\/github\.com\/signup", true/);
+  assert.match(activity, /onPageFinished\(WebView view, String pageUrl\)[\s\S]*?continueGithubLoginToDevicePage\(view\)/);
+  assert.match(activity, /githubLoginVerificationUriComplete/);
+  assert.match(activity, /appendQueryParameter\("user_code", githubLoginUserCode\)/);
+  assert.match(html, /openGithubSignup\(\s*githubUserCode, githubVerificationUri, githubVerificationUriComplete\)/);
+  assert.match(html, /window\.GitBuildBridge\.startGithubDeviceFlow\(window\.__gbToken\)/);
 });
