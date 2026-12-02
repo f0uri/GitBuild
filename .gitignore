@@ -2,3 +2,10 @@ node_modules/
 dist/
 .DS_Store
 *.log
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/index.html
+android/local.properties
+*.iml
+.idea/

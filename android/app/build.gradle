@@ -1,0 +1,39 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.f0uri.gitbuild"
+    compileSdk 34
+    buildToolsVersion "34.0.0"
+
+    defaultConfig {
+        applicationId "com.f0uri.gitbuild"
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// يبقي مصدر الواجهة ملفًا واحدًا في جذر المستودع، وي نسخه إلى assets عند البناء.
+tasks.register("copyWebAssets", Copy) {
+    from("${rootDir}/../index.html")
+    into("${projectDir}/src/main/assets")
+}
+
+preBuild.dependsOn("copyWebAssets")
+
+dependencies {}
