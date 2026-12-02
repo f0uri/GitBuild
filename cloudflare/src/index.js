@@ -17,10 +17,16 @@
  *   GET  /github/artifact?repo=...&runId=...
  */
 
+import { strFromU8, unzipSync } from "fflate";
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const GH_API = "https://api.github.com";
 const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
+const MAX_JOB_LOG_ARCHIVE_BYTES = 16 * 1024 * 1024;
+const MAX_STEP_LOG_BYTES = 4 * 1024 * 1024;
+const MAX_FAILURE_LOG_LINES = 50;
+const MAX_FAILURE_LOG_CHARS = 12000;
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
@@ -474,6 +480,180 @@ async function githubApi(accessToken, path, options = {}) {
   return { response, data };
 }
 
+async function readLimitedResponse(response, maxBytes) {
+  const declaredLength = Number(response.headers.get("Content-Length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    try { await response.body?.cancel(); } catch { /* ignore cancelled streams */ }
+    throw new Error("log_archive_too_large");
+  }
+
+  const reader = response.body && response.body.getReader ? response.body.getReader() : null;
+  if (!reader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length > maxBytes) throw new Error("log_archive_too_large");
+    return bytes;
+  }
+
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel(); } catch { /* ignore cancelled streams */ }
+      throw new Error("log_archive_too_large");
+    }
+    chunks.push(value);
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+async function fetchWorkflowJobLogArchive(accessToken, owner, repo, jobId) {
+  const id = String(jobId || "");
+  if (!/^\d{1,20}$/.test(id)) throw new Error("invalid_job_id");
+  const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/jobs/${id}/logs`;
+  const headers = new Headers({
+    Accept: "application/vnd.github+json",
+    Authorization: `Bearer ${accessToken}`,
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "GitBuild-Cloudflare-Worker",
+  });
+
+  // Keep the OAuth bearer token on api.github.com only; GitHub returns a signed
+  // download URL for the log archive on a separate host.
+  let response = await fetch(`${GH_API}${path}`, { headers, redirect: "manual" });
+  if (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get("Location");
+    if (!location) throw new Error("missing_log_download_url");
+    const downloadUrl = new URL(location);
+    if (downloadUrl.protocol !== "https:" || downloadUrl.username || downloadUrl.password) {
+      throw new Error("invalid_log_download_url");
+    }
+    try { await response.body?.cancel(); } catch { /* ignore redirect body */ }
+    response = await fetch(downloadUrl.toString(), { redirect: "follow" });
+  }
+  if (!response.ok) throw Object.assign(new Error(`GitHub job logs HTTP ${response.status}`), { status: response.status });
+  return readLimitedResponse(response, MAX_JOB_LOG_ARCHIVE_BYTES);
+}
+
+function normalizeLogName(value) {
+  return String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/gi, "").toLowerCase();
+}
+
+function matchesFailedStepLog(fileName, step) {
+  const baseName = String(fileName || "").replace(/\\/g, "/").split("/").pop() || "";
+  if (!/\.txt$/i.test(baseName)) return false;
+  const numbered = baseName.match(/^(\d+)[_ .-]/);
+  const stepNumber = Number(step && step.number);
+  if (numbered && Number.isInteger(stepNumber) && stepNumber > 0
+      && Number(numbered[1]) === stepNumber) return true;
+
+  const expectedName = normalizeLogName(step && step.name);
+  const actualName = normalizeLogName(baseName.replace(/^\d+[_ .-]*/, "").replace(/\.txt$/i, ""));
+  return expectedName.length >= 6 && actualName.includes(expectedName);
+}
+
+function tailFailureLog(text) {
+  const cleaned = String(text || "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, "[REDACTED]")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    .replace(/\r\n?/g, "\n");
+  const lines = cleaned.split("\n");
+  const tail = [];
+  let charCount = 0;
+  for (let index = lines.length - 1; index >= 0 && tail.length < MAX_FAILURE_LOG_LINES; index--) {
+    let line = lines[index];
+    const remaining = MAX_FAILURE_LOG_CHARS - charCount;
+    if (remaining <= 0) break;
+    if (line.length > remaining) line = line.slice(-remaining);
+    tail.unshift(line);
+    charCount += line.length + 1;
+  }
+  return tail.join("\n").trim();
+}
+
+function extractFailedStepLog(archive, step) {
+  const entries = [];
+  unzipSync(archive, {
+    filter(file) {
+      if (/\.txt$/i.test(file.name)) entries.push(file);
+      return false;
+    },
+  });
+  const candidates = entries.filter(file => matchesFailedStepLog(file.name, step));
+  if (!candidates.length) {
+    return { log: "", logMessage: "لم يعثر GitHub على ملف سجل منفصل لهذه الخطوة." };
+  }
+  const selected = candidates[0];
+  if (selected.originalSize > MAX_STEP_LOG_BYTES) {
+    return { log: "", logMessage: "سجل الخطوة أكبر من الحد الآمن للعرض داخل التطبيق." };
+  }
+  const extracted = unzipSync(archive, {
+    filter(file) { return file.name === selected.name && file.originalSize <= MAX_STEP_LOG_BYTES; },
+  });
+  const bytes = extracted[selected.name];
+  if (!bytes || !bytes.length) {
+    return { log: "", logMessage: "ملف سجل الخطوة فارغ أو غير متاح من GitHub." };
+  }
+  const log = tailFailureLog(strFromU8(bytes));
+  return log
+    ? { log, logMessage: "" }
+    : { log: "", logMessage: "لم يتضمن سجل الخطوة أي نص قابل للعرض." };
+}
+
+async function getWorkflowFailureDetails(accessToken, owner, repo, jobs, jobsUnavailable = false) {
+  const records = Array.isArray(jobs) ? jobs : [];
+  const failedJob = records.find(job => ["failure", "timed_out", "action_required"].includes(job.conclusion))
+    || records.find(job => (job.steps || []).some(step => ["failure", "timed_out", "action_required"].includes(step.conclusion)));
+  if (!failedJob) {
+    return {
+      jobName: "غير متاح",
+      stepName: "غير محددة في استجابة GitHub",
+      jobConclusion: "failure",
+      stepConclusion: "failure",
+      log: "",
+      logAvailable: false,
+      logMessage: jobsUnavailable
+        ? "تعذّر جلب قائمة المهام من GitHub Actions."
+        : "لم يُرجع GitHub مهمة بخطوة فاشلة محددة.",
+    };
+  }
+
+  const failedStep = (failedJob.steps || []).find(step => ["failure", "timed_out", "action_required"].includes(step.conclusion));
+  const details = {
+    jobName: failedJob.name || "مهمة GitHub Actions",
+    stepName: failedStep && failedStep.name || "غير محددة في استجابة GitHub",
+    stepNumber: failedStep && failedStep.number || null,
+    jobConclusion: failedJob.conclusion || "failure",
+    stepConclusion: failedStep && failedStep.conclusion || "failure",
+    log: "",
+    logAvailable: false,
+    logMessage: failedStep ? "جارٍ جلب سجل الخطوة من GitHub Actions…" : "لم يُرجع GitHub اسم الخطوة الفاشلة.",
+  };
+  if (!failedStep) return details;
+
+  try {
+    const archive = await fetchWorkflowJobLogArchive(accessToken, owner, repo, failedJob.id);
+    Object.assign(details, extractFailedStepLog(archive, failedStep));
+    details.logAvailable = Boolean(details.log);
+  } catch (error) {
+    details.logMessage = error && error.message === "log_archive_too_large"
+      ? "حجم سجل المهمة أكبر من الحد الآمن للمعالجة."
+      : "تعذّر جلب سجل الخطوة من GitHub Actions.";
+  }
+  return details;
+}
+
 function githubError(error) {
   if (error.status === 401) return json({ error: "انتهى إذن GitHub — افصل الحساب ثم اربطه من جديد" }, 401);
   if (error.status === 403) {
@@ -722,25 +902,37 @@ async function buildStatus(request, env, auth, url) {
       } catch { /* status remains available if listing artifacts is temporarily unavailable */ }
     }
 
+    let jobRecords = null;
     let jobs = [];
     if (run.id) {
       try {
         const jobResult = await githubApi(accessToken,
           `/repos/${encodeURIComponent(connection.login)}/${encodeURIComponent(repoName)}/actions/runs/${run.id}/jobs?per_page=50`);
-        jobs = (jobResult.data && jobResult.data.jobs || []).flatMap(job =>
+        jobRecords = jobResult.data && Array.isArray(jobResult.data.jobs) ? jobResult.data.jobs : [];
+        jobs = jobRecords.flatMap(job =>
           (job.steps || []).map(step => ({
             name: step.name,
             status: step.status,
             conclusion: step.conclusion,
             startedAt: step.started_at,
             completedAt: step.completed_at,
+            jobName: job.name,
+            jobStatus: job.status,
+            jobConclusion: job.conclusion,
           }))
         );
       } catch { /* workflow status can still be shown without per-step details */ }
     }
 
+    const state = run.status === "completed" ? (run.conclusion || "completed") : run.status;
+    let failureDetails = null;
+    if (run.status === "completed" && state !== "success") {
+      failureDetails = await getWorkflowFailureDetails(
+        accessToken, connection.login, repoName, jobRecords, jobRecords === null);
+    }
+
     return json({
-      state: run.status === "completed" ? (run.conclusion || "completed") : run.status,
+      state,
       run: {
         id: run.id,
         number: run.run_number,
@@ -752,6 +944,7 @@ async function buildStatus(request, env, auth, url) {
       },
       jobs,
       artifact,
+      failureDetails,
       actionsUrl: run.html_url,
     });
   } catch (error) {

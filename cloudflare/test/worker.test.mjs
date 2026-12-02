@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { strToU8, zipSync } from "fflate";
 import worker from "../src/index.js";
 
 class MockKV {
@@ -354,6 +355,100 @@ test("returns real workflow status, steps, and artifact metadata", async () => {
     assert.equal(result.run.id, 987);
     assert.equal(result.jobs.length, 2);
     assert.equal(result.artifact.id, 444);
+  });
+});
+
+test("returns the failed job, step, and final lines from that GitHub Actions log", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-failure-1";
+  const token = await issueActivation(env, "GB-FAILURE-TEST", deviceId);
+  const connectionId = crypto.createHmac("sha256", env.CODE_PEPPER).update(deviceId).digest("base64url");
+  const iv = crypto.randomBytes(12);
+  const keyMaterial = await crypto.webcrypto.subtle.digest("SHA-256", Buffer.from(env.TOKEN_ENCRYPTION_KEY));
+  const aesKey = await crypto.webcrypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, ["encrypt"]);
+  const cipher = await crypto.webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, Buffer.from("gho-failure-token"));
+  await env.KV.put(`github:${connectionId}`, JSON.stringify({
+    token: `${iv.toString("base64url")}.${Buffer.from(cipher).toString("base64url")}`,
+    login: "actual-user",
+    connectedAt: new Date().toISOString(),
+  }));
+
+  const failedStepName = "Extract and build uploaded Android project";
+  const logLines = [
+    "FIRST LINE THAT SHOULD BE TRIMMED",
+    ...Array.from({ length: 60 }, (_, index) => `Gradle output line ${index + 1}`),
+    "FAILURE: Build failed with an exception.",
+    "* What went wrong:",
+    "Execution failed for task ':app:assembleDebug'.",
+    "Could not find com.android.tools.build:gradle:9.9.0.",
+  ];
+  const archive = zipSync({
+    "Build Android APK/1_Checkout uploaded project.txt": strToU8("checkout completed"),
+    [`Build Android APK/2_${failedStepName}.txt`]: strToU8(logLines.join(String.fromCharCode(10))),
+    "Build Android APK/3_Save APK artifact.txt": strToU8("skipped"),
+  });
+
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const authorization = new Headers(init.headers).get("Authorization");
+    if (url.includes("/actions/workflows/android.yml/runs?")) {
+      assert.equal(authorization, "Bearer gho-failure-token");
+      return jsonResponse({ workflow_runs: [{
+        id: 987,
+        run_number: 4,
+        status: "completed",
+        conclusion: "failure",
+        created_at: "2026-12-02T10:00:00Z",
+        updated_at: "2026-12-02T10:02:00Z",
+        html_url: "https://github.com/actual-user/demo-app/actions/runs/987",
+      }] });
+    }
+    if (url.includes("/actions/runs/987/jobs?")) {
+      assert.equal(authorization, "Bearer gho-failure-token");
+      return jsonResponse({ jobs: [{
+        id: 654,
+        name: "Build Android APK",
+        status: "completed",
+        conclusion: "failure",
+        steps: [
+          { number: 1, name: "Checkout uploaded project", status: "completed", conclusion: "success" },
+          { number: 2, name: failedStepName, status: "completed", conclusion: "failure" },
+        ],
+      }] });
+    }
+    if (url.includes("/actions/jobs/654/logs")) {
+      assert.equal(authorization, "Bearer gho-failure-token");
+      assert.equal(init.redirect, "manual");
+      return new Response(null, { status: 302, headers: { Location: "https://logs.example/job.zip" } });
+    }
+    if (url === "https://logs.example/job.zip") {
+      assert.equal(authorization, null, "OAuth token must not be forwarded to the signed archive host");
+      return new Response(archive, {
+        status: 200,
+        headers: { "Content-Type": "application/zip", "Content-Length": String(archive.length) },
+      });
+    }
+    throw new Error(`Unexpected ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/build-status?repo=demo-app"), env);
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.state, "failure");
+    assert.equal(result.jobs[1].jobName, "Build Android APK");
+    assert.deepEqual(result.failureDetails, {
+      jobName: "Build Android APK",
+      stepName: failedStepName,
+      stepNumber: 2,
+      jobConclusion: "failure",
+      stepConclusion: "failure",
+      log: result.failureDetails.log,
+      logAvailable: true,
+      logMessage: "",
+    });
+    assert.ok(result.failureDetails.log.includes("Could not find com.android.tools.build:gradle:9.9.0"));
+    assert.match(result.failureDetails.log, /FAILURE: Build failed with an exception/);
+    assert.doesNotMatch(result.failureDetails.log, /FIRST LINE THAT SHOULD BE TRIMMED/);
+    assert.ok(result.failureDetails.log.split(String.fromCharCode(10)).length <= 50);
   });
 });
 

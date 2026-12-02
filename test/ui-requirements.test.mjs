@@ -107,6 +107,20 @@ test("Google sign-in opens GitHub in the external browser without an in-app acco
   assert.doesNotMatch(html, /githubSignupPending|__gitBuildGoogleAccountSelected/);
 });
 
+test("GitHub build failures show job, step, log tail, and a copy-details action", () => {
+  const build = sectionBetween("<!-- ===== PAGE: build ===== -->", "<!-- ===== PAGE: done ===== -->");
+  for (const id of ["failureDetails", "failureJobName", "failureStepName", "failureLog", "failureLogNote", "btnCopyFailureDetails"]) {
+    assert.ok(build.includes(`id="${id}"`), `missing failure detail control ${id}`);
+  }
+  assert.match(build, /آخر سطور سجل الخطوة/);
+  assert.match(html, /var failureDetails = data\.failureDetails \|\| null/);
+  assert.match(html, /showBuildError\(failureMessage, data\.actionsUrl, failureDetails\)/);
+  assert.match(html, /function renderFailureDetails\(details\)/);
+  assert.match(html, /function copyFailureDetails\(\)/);
+  assert.match(html, /window\.GitBuildBridge\.copyToClipboard\(text\)/);
+  assert.doesNotMatch(html, /افتح سجل GitHub Actions لمعرفة الخطأ الحقيقي/);
+});
+
 test("update prompt contains only its title, version, and two action buttons", () => {
   const update = sectionBetween("<!-- تحديث التطبيق:", "<!-- محرر ملفات APK النصية -->");
   const visibleText = update

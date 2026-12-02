@@ -493,6 +493,16 @@
   .fixcard .fx-head{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14.5px;color:var(--gold-txt)}
   .fixcard p{margin:8px 0 0;font-size:13px;line-height:1.9;color:var(--ink-2)}
   .fixcard p b{color:var(--ink);font-family:"IBM Plex Mono",monospace;direction:ltr;display:inline-block}
+  .failure-details{display:grid;gap:9px;margin-top:13px}
+  .failure-details[hidden]{display:none}
+  .failure-meta{display:grid;gap:7px}
+  .failure-meta-row{display:grid;grid-template-columns:66px minmax(0,1fr);gap:9px;align-items:start;padding:9px 10px;border-radius:12px;background:var(--soft-bg);border:1px solid var(--soft-brd)}
+  .failure-meta-row span{color:var(--ink-2);font-size:12px}
+  .failure-meta-row b{min-width:0;color:var(--ink);font:600 12px/1.6 "IBM Plex Mono",monospace;direction:ltr;text-align:left;overflow-wrap:anywhere}
+  .failure-log-title{margin-top:2px;font-size:12px;font-weight:600;color:var(--ink-2)}
+  .failure-log{margin:0;max-height:260px;overflow:auto;padding:11px;border-radius:12px;border:1px solid var(--soft-brd);background:rgba(4,7,10,.72);color:#e5e9ef;direction:ltr;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.65 "IBM Plex Mono",monospace;scrollbar-width:thin}
+  .failure-log-note{margin:0!important;color:var(--ink-2);font-size:12px!important}
+  .failure-copy{min-height:44px;border-radius:13px;font-size:13px}
 
   /* empty states */
   .empty-state{text-align:center;padding:52px 26px 40px}
@@ -975,6 +985,16 @@
                 <span class="spin" id="fixSpin" style="margin-inline-start:auto"></span>
               </div>
               <p id="fixText">اكتُشف خطأ في البناء. يُقرأ الخطأ ويُصلَح ثم يُعاد البناء تلقائيًا.</p>
+              <div class="failure-details" id="failureDetails" hidden>
+                <div class="failure-meta">
+                  <div class="failure-meta-row"><span>المهمة</span><b id="failureJobName">—</b></div>
+                  <div class="failure-meta-row"><span>الخطوة</span><b id="failureStepName">—</b></div>
+                </div>
+                <div class="failure-log-title">آخر سطور سجل الخطوة</div>
+                <pre class="failure-log" id="failureLog" dir="ltr"></pre>
+                <p class="failure-log-note" id="failureLogNote" hidden></p>
+                <button class="btn btn-ghost failure-copy" id="btnCopyFailureDetails" type="button">نسخ تفاصيل الفشل</button>
+              </div>
             </div>
 
             <div class="terminal" id="terminal" aria-label="سجل البناء">
@@ -2420,6 +2440,12 @@
       li.className = ""; li.querySelector(".st").innerHTML = ""; li.querySelector(".tm").textContent = "";
     });
     term.querySelectorAll("div.l").forEach(function(n){ n.remove(); });
+    window.__gbFailureDetails = null;
+    $("#failureDetails").hidden = true;
+    $("#failureLog").textContent = "";
+    $("#failureLogNote").textContent = "";
+    $("#failureLogNote").hidden = true;
+    $("#btnCopyFailureDetails").textContent = "نسخ تفاصيل الفشل";
     $("#fixCard").classList.remove("show");
     $("#fixTitle").textContent = "الإصلاح التلقائي";
     $("#fixSpin").style.display = "";
@@ -2475,7 +2501,72 @@
       });
     });
   }
-  function showBuildError(message, actionsUrl){
+  function renderFailureDetails(details){
+    var panel = $("#failureDetails");
+    window.__gbFailureDetails = details || null;
+    if(!details){ panel.hidden = true; return; }
+    $("#failureJobName").textContent = String(details.jobName || "غير متاح").slice(0, 180);
+    $("#failureStepName").textContent = String(details.stepName || "غير محددة").slice(0, 180);
+    var logText = String(details.log || "").slice(-12000);
+    var logBox = $("#failureLog"), note = $("#failureLogNote");
+    if(logText){
+      logBox.textContent = logText;
+      logBox.hidden = false;
+      note.hidden = true;
+      note.textContent = "";
+    } else {
+      logBox.textContent = "";
+      logBox.hidden = true;
+      note.textContent = details.logMessage || "لم يتوفر سجل هذه الخطوة من GitHub Actions.";
+      note.hidden = false;
+    }
+    panel.hidden = false;
+  }
+  function failureDetailsForClipboard(){
+    var details = window.__gbFailureDetails;
+    if(!details) return "";
+    return [
+      "فشل بناء GitHub Actions",
+      "المهمة: " + (details.jobName || "غير متاح"),
+      "الخطوة: " + (details.stepName || "غير محددة"),
+      "حالة المهمة: " + (details.jobConclusion || "failure"),
+      "حالة الخطوة: " + (details.stepConclusion || "failure"),
+      "",
+      "آخر سطور سجل الخطوة:",
+      details.log || details.logMessage || "لم يتوفر سجل الخطوة."
+    ].join("\n");
+  }
+  function fallbackCopyFailureDetails(text){
+    var field = document.createElement("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "readonly");
+    field.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(field);
+    field.select();
+    var copied = false;
+    try { copied = document.execCommand("copy"); } catch(e){}
+    field.remove();
+    if(copied) toast("تم نسخ تفاصيل الفشل");
+    else toast("تعذّر نسخ تفاصيل الفشل");
+  }
+  function copyFailureDetails(){
+    var text = failureDetailsForClipboard();
+    if(!text) return;
+    try {
+      if(window.GitBuildBridge && window.GitBuildBridge.copyToClipboard
+          && window.GitBuildBridge.copyToClipboard(text)){
+        toast("تم نسخ تفاصيل الفشل");
+        return;
+      }
+    } catch(e){}
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){
+        toast("تم نسخ تفاصيل الفشل");
+      }).catch(function(){ fallbackCopyFailureDetails(text); });
+    } else fallbackCopyFailureDetails(text);
+  }
+  $("#btnCopyFailureDetails").addEventListener("click", copyFailureDetails);
+  function showBuildError(message, actionsUrl, failureDetails){
     building = false;
     $("#buildStateChip").textContent = "فشل";
     $("#buildStateChip").style.color = "var(--danger)";
@@ -2486,9 +2577,16 @@
     $("#fixCard").classList.add("show");
     $("#fixTitle").textContent = "تعذّر إكمال البناء";
     $("#fixSpin").style.display = "none";
-    $("#fixText").textContent = "افتح سجل GitHub Actions لمعرفة الخطأ الحقيقي، ثم أصلح المشروع وأعد رفع ZIP جديدًا.";
+    renderFailureDetails(failureDetails);
+    if(failureDetails){
+      $("#fixText").textContent = failureDetails.log
+        ? "فشل GitHub Actions. جُلب اسم المهمة والخطوة وآخر سطور السجل تلقائيًا."
+        : "فشل GitHub Actions. جُلب اسم المهمة والخطوة، لكن سجل الخطوة غير متاح: " + (failureDetails.logMessage || "غير متاح مؤقتًا");
+    } else {
+      $("#fixText").textContent = "تعذّر إكمال البناء. أعد المحاولة؛ وإذا فشل GitHub Actions فستظهر تفاصيل المهمة والسجل هنا تلقائيًا.";
+    }
     if(actionsUrl) window.__gbActionsUrl = actionsUrl;
-    toast(message || "فشل البناء — راجع سجل GitHub Actions");
+    toast(message || "فشل GitHub Actions");
   }
   function updateActualJobList(jobs){
     var list = $("#jobsList");
@@ -2532,7 +2630,7 @@
   function pollActualBuild(repoName, startedAt){
     if(!building) return;
     if(Date.now() - startedAt > 30 * 60 * 1000){
-      showBuildError("لم ينته البناء خلال 30 دقيقة — افتح Actions للتحقق من الحالة", window.__gbActionsUrl);
+      showBuildError("لم ينته البناء خلال 30 دقيقة — أعد المحاولة أو تحقق من الاتصال بـ GitHub", window.__gbActionsUrl);
       return;
     }
     gbServerGet("/github/build-status?repo=" + encodeURIComponent(repoName)).then(function(res){
@@ -2571,7 +2669,11 @@
         finishBuild(repoName, data);
         return;
       } else if(state === "failure" || state === "cancelled" || state === "timed_out" || state === "action_required"){
-        showBuildError("انتهى GitHub Actions بالحالة: " + state, data.actionsUrl);
+        var failureDetails = data.failureDetails || null;
+        var failureMessage = failureDetails && failureDetails.stepName
+          ? "فشل البناء في خطوة: " + failureDetails.stepName
+          : "انتهى GitHub Actions بالحالة: " + state;
+        showBuildError(failureMessage, data.actionsUrl, failureDetails);
         return;
       } else {
         setStep(3, "active", "حالة البناء: " + state);
