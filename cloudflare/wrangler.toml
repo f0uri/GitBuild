@@ -1,0 +1,19 @@
+name = "gitbuild-activation"
+main = "src/index.js"
+compatibility_date = "2026-12-02"
+workers_dev = true
+account_id = "f85944420c3a57c0b8443743925168f8"
+
+[[kv_namespaces]]
+binding = "ACTIVATION_KV"
+id = "9bbf7cf94a2441ee823c4efbf29afe03"
+
+[vars]
+# GitHub OAuth App Client ID (Device Flow) — set after creating the OAuth App.
+# Public value, not a secret.
+GITHUB_CLIENT_ID = "Ov23liJqt4kN5G7wnnyn"
+
+# Secrets (never in this file — set with wrangler):
+#   wrangler secret put OWNER_CODE_HASH   # SHA-256 hex of the owner activation code
+#   wrangler secret put USER_CODE_HASH    # SHA-256 hex of the user activation code
+#   wrangler secret put ADMIN_SECRET      # random string for owner-only admin endpoints
