@@ -1,0 +1,2687 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>تصميم واجهة تطبيق GitHub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    color-scheme: light dark;
+    --page-bg:#f5f2ec;
+    --page-ink:#141a21;
+    --page-ink-2:#5a6672;
+    --page-line:rgba(20,26,33,.09);
+    --page-card:rgba(255,255,255,.62);
+    --glow-a:rgba(233,190,90,.38);
+    --glow-b:rgba(240,205,120,.34);
+    --glow-c:rgba(249,168,212,.30);
+    --accent:#C9962E;
+    --accent-2:#E9BE5A;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --page-bg:#0b0e13;
+      --page-ink:#eef2f6;
+      --page-ink-2:#9aa7b4;
+      --page-line:rgba(255,255,255,.09);
+      --page-card:rgba(255,255,255,.05);
+      --glow-a:rgba(233,190,90,.22);
+      --glow-b:rgba(233,190,90,.16);
+      --glow-c:rgba(240,140,190,.15);
+    }
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent !important;tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  button,a,input,select,textarea,label,[role="button"],summary{-webkit-tap-highlight-color:transparent !important;tap-highlight-color:transparent}
+  ::selection{background:rgba(201,150,46,.35);color:inherit}
+  ::-moz-selection{background:rgba(201,150,46,.35);color:inherit}
+  input,textarea{caret-color:#C9962E}
+  input::selection,textarea::selection{background:rgba(201,150,46,.35)}
+  :focus{outline-color:#C9962E}
+  :focus:not(:focus-visible){outline:none}
+  body{
+    font-family:"IBM Plex Sans Arabic", system-ui, sans-serif;
+    background:var(--page-bg);
+    color:var(--page-ink);
+    min-height:100vh;
+    overflow-x:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){min-height:2.75rem}
+  button{font-family:inherit;cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent-2);outline-offset:2px}
+
+  /* ---------- ambient page background ---------- */
+  .ambient{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+  .ambient::before{
+    content:"";position:absolute;inset:0;
+    background:
+      radial-gradient(560px 420px at 88% 8%, var(--glow-b), transparent 65%),
+      radial-gradient(640px 480px at 8% 88%, var(--glow-a), transparent 65%),
+      radial-gradient(420px 320px at 55% 105%, var(--glow-c), transparent 65%);
+  }
+  .ambient::after{
+    content:"";position:absolute;inset:0;opacity:.5;
+    background-image:linear-gradient(var(--page-line) 1px,transparent 1px),linear-gradient(90deg,var(--page-line) 1px,transparent 1px);
+    background-size:56px 56px;
+    -webkit-mask-image:radial-gradient(ellipse 90% 70% at 50% 40%,#000 30%,transparent 75%);
+            mask-image:radial-gradient(ellipse 90% 70% at 50% 40%,#000 30%,transparent 75%);
+  }
+
+  .layout{
+    position:relative;z-index:1;
+    width:100%;
+    margin:0 auto;
+    padding:clamp(18px,3.5vh,36px) 16px 44px;
+    display:flex;justify-content:center;
+  }
+
+  /* ---------- phone ---------- */
+  .stage{display:flex;justify-content:center;width:100%;max-width:400px;flex:none}
+  .phone{
+    width:100%;flex:none;
+    border-radius:54px;padding:11px;
+    background:linear-gradient(160deg,#3a4149,#14181d 30%,#23282f 70%,#0b0e12);
+    box-shadow:0 50px 100px -20px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08),inset 0 1px 1px rgba(255,255,255,.25);
+  }
+  .screen{
+    --ink:#151c24; --ink-2:#5b6874; --ink-3:#8b97a1;
+    --line:rgba(21,28,36,.08); --track:rgba(21,28,36,.09);
+    --soft-bg:rgba(255,255,255,.5); --soft-brd:rgba(255,255,255,.75);
+    --soft-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 10px 24px -14px rgba(38,45,58,.16);
+    --glass-bg:linear-gradient(145deg,rgba(255,255,255,.72),rgba(255,255,255,.48) 55%,rgba(255,255,255,.58));
+    --glass-brd:rgba(255,255,255,.9);
+    --glass-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(255,255,255,.3),0 24px 48px -20px rgba(38,45,58,.25);
+    --gold-txt:#9a7414;
+    --tab-sel:rgba(255,255,255,.92);
+    --bar-bg:linear-gradient(150deg,rgba(255,255,255,.8),rgba(255,255,255,.62));
+    --bar-brd:rgba(255,255,255,.95);
+    --bar-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 24px 44px -14px rgba(38,45,58,.28);
+    --sheet-bg:linear-gradient(160deg,rgba(255,255,255,.92),rgba(250,248,244,.95));
+    --toast-bg:linear-gradient(150deg,rgba(255,255,255,.94),rgba(250,248,244,.96));
+    --thumb-bg:linear-gradient(150deg,rgba(255,255,255,.98),rgba(255,255,255,.8));
+    --thumb-brd:rgba(255,255,255,.95);
+    --thumb-shadow:inset 0 1px 0 #fff,0 8px 18px -8px rgba(38,45,58,.3);
+    --term-brd:rgba(21,28,36,.25);
+    --grab:rgba(21,28,36,.2);
+    --danger:#cf3f3a;
+    --edge:#f7f5f0;
+    position:relative;border-radius:44px;overflow:hidden;height:min(830px,calc(100vh - 70px));min-height:600px;
+    background:#f7f5f0;color:var(--ink);display:flex;flex-direction:column;
+    font-size:15px;transition:background .45s ease;
+    overflow-wrap:normal;word-break:normal;
+  }
+  .screen.dark{
+    --ink:#eef2f6; --ink-2:var(--ink-2); --ink-3:var(--ink-3);
+    --line:rgba(255,255,255,.08); --track:rgba(255,255,255,.09);
+    --soft-bg:rgba(255,255,255,.06); --soft-brd:rgba(255,255,255,.11);
+    --soft-shadow:inset 0 1px 0 rgba(255,255,255,.1);
+    --glass-bg:linear-gradient(145deg,rgba(255,255,255,.1),rgba(255,255,255,.05) 55%,rgba(255,255,255,.07));
+    --glass-brd:rgba(255,255,255,.14);
+    --glass-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 18px 36px -18px rgba(0,0,0,.6);
+    --gold-txt:#E9BE5A;
+    --tab-sel:rgba(255,255,255,.1);
+    --bar-bg:linear-gradient(150deg,rgba(30,38,48,.72),rgba(16,21,28,.78));
+    --bar-brd:rgba(255,255,255,.13);
+    --bar-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 24px 44px -14px rgba(0,0,0,.7);
+    --sheet-bg:linear-gradient(160deg,rgba(38,47,60,.88),rgba(18,24,32,.92));
+    --toast-bg:linear-gradient(150deg,rgba(38,47,60,.9),rgba(18,24,32,.94));
+    --thumb-bg:linear-gradient(150deg,rgba(255,255,255,.22),rgba(255,255,255,.1));
+    --thumb-brd:rgba(255,255,255,.22);
+    --thumb-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 8px 18px -8px rgba(0,0,0,.6);
+    --term-brd:rgba(255,255,255,.12);
+    --grab:rgba(255,255,255,.25);
+    --danger:var(--danger);
+    --edge:#0D1117;
+    background:#0D1117;
+  }
+  .screen-bg{position:absolute;inset:0;pointer-events:none;color:rgba(21,28,36,.13)}
+  .screen-bg::before{
+    content:"";position:absolute;inset:0;
+    background:
+      radial-gradient(340px 260px at 110% -4%, rgba(240,205,120,.45), transparent 62%),
+      radial-gradient(360px 300px at -18% 22%, rgba(233,190,90,.45), transparent 62%),
+      radial-gradient(300px 260px at 88% 96%, rgba(249,168,212,.4), transparent 62%),
+      radial-gradient(260px 220px at 20% 78%, rgba(134,239,172,.35), transparent 62%),
+      linear-gradient(180deg,#fbfaf7,#f4f1ea 55%);
+  }
+  .screen.dark .screen-bg{color:rgba(255,255,255,.4)}
+  .screen.dark .screen-bg::before{
+    background:
+      radial-gradient(340px 260px at 110% -4%, rgba(201,150,46,.20), transparent 62%),
+      radial-gradient(360px 300px at -18% 22%, rgba(233,190,90,.14), transparent 62%),
+      radial-gradient(300px 260px at 88% 96%, rgba(190,90,140,.14), transparent 62%),
+      linear-gradient(180deg,#0D1117,#090c10 55%);
+  }
+  .screen-bg::after{
+    content:"";position:absolute;inset:0;opacity:.35;
+    background-image:radial-gradient(currentColor 1px,transparent 1.2px);
+    background-size:22px 22px;
+    -webkit-mask-image:linear-gradient(180deg,#000,transparent 42%);
+            mask-image:linear-gradient(180deg,#000,transparent 42%);
+  }
+  .island{
+    position:absolute;top:11px;left:50%;transform:translateX(-50%);
+    width:104px;height:27px;border-radius:999px;background:#000;z-index:40;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.05);
+  }
+  .island::after{content:"";position:absolute;top:50%;left:16px;transform:translateY(-50%);width:8px;height:8px;border-radius:50%;background:#15181d;box-shadow:inset 0 0 2px rgba(255,255,255,.18)}
+  .statusbar{
+    position:relative;z-index:30;display:flex;justify-content:space-between;align-items:center;
+    padding:14px 26px 4px;font-size:13.5px;font-weight:600;direction:ltr;
+  }
+  .statusbar .sic{display:flex;gap:6px;align-items:center}
+  .statusbar svg{display:block}
+
+  .pages{position:relative;z-index:5;flex:1;overflow:hidden}
+  .page{
+    position:absolute;inset:0;overflow-y:auto;padding:14px 18px 108px;
+    display:none;scrollbar-width:none;
+  }
+  .page::-webkit-scrollbar{display:none}
+  .page.active{display:block;animation:pageIn .45s cubic-bezier(.22,1,.36,1)}
+  @keyframes pageIn{from{opacity:0;transform:translateY(14px) scale(.985)}}
+
+  /* glass primitives (inside screen) */
+  .glass{
+    background:var(--glass-bg);
+    border:1px solid var(--glass-brd);
+    border-radius:28px;
+    backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);
+    box-shadow:var(--glass-shadow);
+  }
+  .glass-soft{
+    background:var(--soft-bg);
+    border:1px solid var(--soft-brd);
+    border-radius:18px;
+    backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);
+    box-shadow:var(--soft-shadow);
+  }
+
+  /* connect page */
+  .hero-mark{
+    width:92px;height:92px;margin:38px auto 20px;border-radius:28px;display:grid;place-items:center;color:#2e2103;
+    background:linear-gradient(150deg,#E9BE5A,#C9962E);
+    border:1px solid rgba(255,255,255,.55);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 24px 44px -14px rgba(201,150,46,.55);
+  }
+  .connect-head{text-align:center;margin-bottom:26px}
+  .connect-head h2{font-size:25px;margin:0;font-weight:700}
+  .perms{padding:6px 18px;margin-bottom:18px}
+  .perms li{
+    list-style:none;display:flex;gap:12px;align-items:center;padding:13px 0;
+    border-bottom:1px solid var(--line);font-size:14.5px;
+  }
+  .perms li:last-child{border-bottom:0}
+  .perms li>div{flex:1;min-width:0}
+  .perms ul{margin:0;padding:0}
+  .perms .ic{
+    flex:none;width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:var(--gold-txt);
+    background:rgba(201,150,46,.14);border:1px solid rgba(201,150,46,.3);
+  }
+  .btn{
+    width:100%;border:0;border-radius:18px;padding:0 20px;min-height:54px;
+    font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px;
+    transition:transform .15s, filter .2s, opacity .2s;color:var(--ink);
+  }
+  .btn:active{transform:scale(.975)}
+  .btn-ghost:active{background:rgba(201,150,46,.14)}
+  .iconbtn:active,.filechip .x:active{background:rgba(201,150,46,.16)}
+  .segmented button:active{background:rgba(201,150,46,.12)}
+  .tabbar button:not(.sel):active{background:rgba(201,150,46,.14);color:#9a7414}
+  .proj:active,.setrow:active{background:rgba(201,150,46,.08)}
+  .dropzone:active{border-color:rgba(201,150,46,.55)}
+  .demo-link:active{color:#9a7414}
+  .btn-gold{background:linear-gradient(160deg,#E9BE5A,#C9962E 60%,#B4831F);color:#2e2103;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 14px 28px -10px rgba(201,150,46,.6)}
+  .btn-ghost{background:var(--soft-bg);border:1px solid var(--soft-brd);box-shadow:var(--soft-shadow)}
+  .btn[disabled]{opacity:.45;pointer-events:none}
+
+  /* home / upload page */
+  .appbar{display:flex;align-items:center;justify-content:space-between;margin:8px 0 16px}
+  .appbar .who{display:flex;align-items:center;gap:11px}
+  .avatar{
+    width:44px;height:44px;border-radius:15px;flex:none;display:grid;place-items:center;
+    font-weight:700;font-size:17px;color:#2e2103;
+    background:linear-gradient(140deg,#E9BE5A,#C9962E);
+    border:1px solid rgba(255,255,255,.25);box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .who b{display:block;font-size:15.5px;line-height:1.3}
+  .who span{font-size:12.5px;color:var(--gold-txt);display:flex;align-items:center;gap:5px}
+  .who span::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--gold-txt)}
+  .iconbtn{
+    width:44px;height:44px;border-radius:15px;display:grid;place-items:center;color:var(--ink);
+    background:var(--soft-bg);border:1px solid var(--soft-brd);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);position:relative;padding:0;
+  }
+  .iconbtn .dot{position:absolute;top:10px;inset-inline-start:10px;width:8px;height:8px;border-radius:50%;background:#f85149;border:1.5px solid var(--edge)}
+  .sec-title{font-size:16px;font-weight:600;margin:20px 2px 10px;display:flex;justify-content:space-between;align-items:baseline}
+  .sec-title small{color:var(--ink-2);font-weight:400;font-size:12.5px}
+  /* upload page spacing = settings rows exactly (.setrow: padding 20px 16px · gap 12px) — no larger values */
+  #page-home .appbar{margin-bottom:12px}
+  #page-home .sec-title{margin:12px 2px 12px}
+  #page-home .demo-link{margin-top:0}
+  #page-home .dropzone,#page-home .filechip,#page-home .iconpick{padding:20px 16px;gap:12px}
+
+  .dropzone{
+    padding:20px 16px;text-align:center;cursor:pointer;position:relative;overflow:hidden;
+    transition:border-color .25s, background .25s;
+  }
+  .dropzone.drag{border-color:rgba(201,150,46,.7)}
+  .dropzone .dz-ic{
+    width:62px;height:62px;margin:0 auto 12px;border-radius:20px;display:grid;place-items:center;color:var(--gold-txt);
+    background:linear-gradient(150deg,rgba(201,150,46,.28),rgba(201,150,46,.08));
+    border:1px solid rgba(201,150,46,.4);box-shadow:inset 0 1px 0 rgba(255,255,255,.2);
+  }
+  .dropzone b{font-size:16px;display:block;margin-bottom:4px}
+  .dropzone p{margin:0;color:var(--ink-2);font-size:13px;line-height:1.8}
+  .dropzone input{display:none}
+  .filechip{
+    display:none;align-items:center;gap:12px;padding:20px 16px;text-align:start;
+  }
+  .filechip.show{display:flex}
+  .filechip .fic{
+    flex:none;width:42px;height:42px;border-radius:13px;display:grid;place-items:center;color:var(--gold-txt);
+    background:rgba(210,153,34,.15);border:1px solid rgba(210,153,34,.35);font-size:10px;font-weight:700;letter-spacing:.04em;
+  }
+  .filechip b{display:block;font-size:14px;direction:ltr;text-align:end;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+  .filechip span{font-size:12.5px;color:var(--ink-2)}
+  .filechip .x{margin-inline-start:auto;flex:none;width:36px;height:36px;border-radius:11px;border:1px solid var(--soft-brd);background:var(--soft-bg);color:var(--ink-2);display:grid;place-items:center;padding:0}
+  .demo-link{
+    display:block;margin:10px auto 0;background:none;border:0;color:var(--gold-txt);font-size:13px;min-height:36px;padding:6px 12px;
+  }
+
+
+  .field{padding:4px 16px 6px}
+  .field .inwrap{display:flex;align-items:center;gap:8px;direction:ltr}
+  .field .prefix{color:var(--ink-3);font-size:14px;font-family:"IBM Plex Mono",monospace;white-space:nowrap}
+  .field input{
+    flex:1;background:transparent;border:0;outline:0;color:var(--ink);font-size:16px;min-height:44px;
+    font-family:"IBM Plex Mono",monospace;direction:ltr;text-align:left;min-width:0;
+  }
+  .field input::placeholder{color:var(--ink-3)}
+  .field .url-preview{font-size:12px;color:var(--ink-3);font-family:"IBM Plex Mono",monospace;direction:ltr;text-align:left;padding-bottom:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .field .url-preview b{color:var(--gold-txt);font-weight:500}
+  .field .repo-status{display:flex;align-items:center;gap:7px;padding:0 0 12px;font-size:13px;font-weight:600}
+  .field .repo-status[hidden]{display:none}
+  .field .repo-status .rs-ic{width:19px;height:19px;border-radius:50%;display:grid;place-items:center;color:#fff;flex:none;box-shadow:0 4px 10px -3px rgba(20,26,33,.35)}
+  .field .repo-status.ok{color:#128a3e}
+  .field .repo-status.ok .rs-ic{background:linear-gradient(150deg,#2fce62,#12a244)}
+  .field .repo-status.bad{color:var(--danger)}
+  .field .repo-status.bad .rs-ic{background:var(--danger)}
+  .screen.dark .repo-status.ok{color:#4ade80}
+
+  .segmented{
+    display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:5px;border-radius:18px;position:relative;
+  }
+  .segmented button{
+    border:0;border-radius:13px;background:transparent;color:var(--ink-2);font-size:14.5px;font-weight:600;
+    display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;position:relative;z-index:1;
+    transition:color .25s;
+  }
+  .segmented button.sel{color:var(--ink)}
+  .segmented .thumb{
+    position:absolute;top:5px;bottom:5px;width:calc(50% - 7.5px);border-radius:13px;
+    background:var(--thumb-bg);
+    border:1px solid var(--thumb-brd);box-shadow:var(--thumb-shadow);
+    transition:transform .38s cubic-bezier(.22,1,.36,1);
+  }
+  [dir="rtl"] .segmented .thumb{right:5px}
+  .segmented.private .thumb{transform:translateX(calc(-100% - 5px))}
+
+  .shake{animation:shake .4s}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(5px)}75%{transform:translateX(-5px)}}
+
+  /* build page */
+  .ringwrap{display:flex;align-items:center;gap:18px;padding:18px}
+  .ring{position:relative;width:96px;height:96px;flex:none;color:rgba(21,28,36,.13)}
+  .screen.dark .ring{color:rgba(255,255,255,.14)}
+  .ring svg{transform:rotate(-90deg)}
+  .ring .pct{position:absolute;inset:0;display:grid;place-items:center;font-size:21px;font-weight:700;font-family:"IBM Plex Mono",monospace}
+  .ringwrap b{font-size:17px;display:block;margin-bottom:4px}
+  .ringwrap p{margin:0;color:var(--ink-2);font-size:13.5px;line-height:1.8}
+  .ringwrap .eta{color:var(--gold-txt);font-family:"IBM Plex Mono",monospace;font-size:12.5px;direction:ltr;display:inline-block}
+
+  .steps{padding:8px 18px 12px;margin-top:14px}
+  .step{display:flex;gap:13px;position:relative;padding:11px 0}
+  .step::before{content:"";position:absolute;top:44px;bottom:-8px;inset-inline-start:15px;width:2px;background:var(--track);border-radius:2px}
+  .step:last-child::before{display:none}
+  .step .sic2{
+    flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;z-index:1;
+    background:var(--soft-bg);border:1px solid var(--soft-brd);color:var(--ink-3);
+  }
+  .step.active .sic2{border-color:rgba(201,150,46,.6);color:var(--gold-txt);background:rgba(201,150,46,.12)}
+  .step.done .sic2{background:linear-gradient(140deg,#E9BE5A,#C9962E);border-color:transparent;color:#2e2103}
+  .step b{font-size:14.5px;display:block;padding-top:5px}
+  .step span{font-size:12.5px;color:var(--ink-2)}
+  .step .bar{height:5px;border-radius:99px;background:var(--track);margin-top:9px;overflow:hidden;display:none}
+  .step.active .bar{display:block}
+  .step .bar i{display:block;height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#E9BE5A,var(--gold-txt));transition:width .25s}
+  .spin{width:16px;height:16px;border-radius:50%;border:2px solid rgba(201,150,46,.3);border-top-color:var(--gold-txt);animation:rot .7s linear infinite}
+  @keyframes rot{to{transform:rotate(360deg)}}
+
+  .jobs{margin:4px 0 2px 0;padding:0;list-style:none;display:none}
+  .step.active .jobs,.step.done .jobs{display:block}
+  .jobs li{
+    display:flex;align-items:center;gap:9px;font-size:13px;color:var(--ink-2);padding:6px 0;
+    font-family:"IBM Plex Mono",monospace;direction:ltr;text-align:left;
+  }
+  .jobs li .st{flex:none;width:18px;height:18px;display:grid;place-items:center}
+  .jobs li.run{color:var(--ink)}
+  .jobs li.ok{color:var(--gold-txt)}
+  .jobs li .tm{margin-inline-start:auto;color:var(--ink-3);font-size:11.5px}
+
+  .terminal{
+    margin-top:14px;border-radius:20px;padding:14px 16px;height:172px;overflow-y:auto;
+    background:#10151d;border:1px solid var(--term-brd);box-shadow:0 18px 36px -18px rgba(38,45,58,.35);
+    font-family:"IBM Plex Mono",monospace;font-size:11.8px;line-height:1.95;direction:ltr;text-align:left;
+    scrollbar-width:thin;
+  }
+  .terminal .t-head{display:flex;gap:6px;margin-bottom:8px}
+  .terminal .t-head i{width:10px;height:10px;border-radius:50%}
+  .terminal div.l{white-space:pre-wrap;word-break:break-all;color:#d8d0bc}
+  .terminal div.l .g{color:#E9BE5A}.terminal div.l .b{color:#f0cd78}.terminal div.l .y{color:#e3b341}.terminal div.l .d{color:var(--ink-3)}
+
+  /* done page */
+  .done-hero{text-align:center;padding-top:30px}
+  .done-check{
+    width:88px;height:88px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;color:#2e2103;
+    background:linear-gradient(150deg,#E9BE5A,#C9962E);
+    box-shadow:0 22px 44px -12px rgba(201,150,46,.7),inset 0 2px 0 rgba(255,255,255,.4);
+    animation:pop .55s cubic-bezier(.22,1.4,.36,1);
+  }
+  @keyframes pop{from{transform:scale(.5);opacity:0}}
+  .done-hero h2{margin:0 0 6px;font-size:23px}
+  .done-hero p{margin:0;color:var(--ink-2);font-size:14px}
+  .appcard{display:flex;gap:14px;align-items:center;padding:16px;margin-top:24px}
+  .appcard .appic{
+    width:58px;height:58px;border-radius:17px;flex:none;display:grid;place-items:center;color:#2e2103;
+    background:linear-gradient(145deg,#C9962E,#E9BE5A);
+    border:1px solid rgba(255,255,255,.25);box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .appcard b{display:block;font-size:16px}
+  .appcard span{font-size:12.5px;color:var(--ink-2);font-family:"IBM Plex Mono",monospace;direction:ltr;display:block;text-align:end}
+  .appcard .badge{margin-inline-start:auto;flex:none;font-size:11.5px;color:var(--gold-txt);background:rgba(201,150,46,.14);border:1px solid rgba(201,150,46,.35);padding:6px 10px;border-radius:999px;font-family:inherit}
+  .meta3{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:12px}
+  .meta3 .m{padding:13px 8px;text-align:center}
+  .meta3 b{display:block;font-size:15px;font-family:"IBM Plex Mono",monospace}
+  .meta3 span{font-size:11.5px;color:var(--ink-2)}
+  .install-zone{margin-top:22px;position:relative}
+  .install-progress{position:absolute;inset:0;border-radius:18px;overflow:hidden;pointer-events:none}
+  .install-progress i{display:block;height:100%;width:0%;background:rgba(46,33,3,.16);transition:width .2s}
+  .linkrow{display:flex;gap:9px;margin-top:12px}
+  .linkrow .btn{min-height:48px;font-size:14px;border-radius:15px}
+
+  /* projects page */
+  .proj{display:flex;gap:13px;align-items:center;padding:15px 16px;margin-bottom:11px;width:100%;text-align:start;color:inherit;font:inherit}
+  .proj .pic{width:46px;height:46px;border-radius:14px;flex:none;display:grid;place-items:center;color:#fff;border:1px solid rgba(255,255,255,.2)}
+  .proj b{display:block;font-size:15px;font-family:"IBM Plex Mono",monospace;direction:ltr;text-align:end}
+  .proj span{font-size:12.5px;color:var(--ink-2)}
+  .proj .st2{margin-inline-start:auto;flex:none;font-size:11.5px;padding:6px 10px;border-radius:999px}
+  .st-ok{color:var(--gold-txt);background:rgba(201,150,46,.13);border:1px solid rgba(201,150,46,.3)}
+  .st-run{color:var(--gold-txt);background:rgba(210,153,34,.12);border:1px solid rgba(210,153,34,.3)}
+
+  /* settings */
+  .setrow{display:flex;align-items:center;gap:12px;padding:20px 16px;width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font:inherit;text-align:start}
+  .setrow:last-child{border-bottom:0}
+  .setrow .sic3{width:38px;height:38px;border-radius:12px;flex:none;display:grid;place-items:center;background:var(--soft-bg);border:1px solid var(--soft-brd);color:var(--ink-2)}
+  .setrow b{font-size:14.5px;display:block}
+  .setrow span{font-size:12.5px;color:var(--ink-2)}
+  .setrow .chev{margin-inline-start:auto;color:var(--ink-3)}
+
+  /* bottom nav */
+  .tabbar{
+    position:absolute;bottom:14px;left:16px;right:16px;z-index:30;
+    display:grid;grid-template-columns:repeat(6,1fr);padding:8px;border-radius:26px;
+    background:var(--bar-bg);
+    border:1px solid var(--bar-brd);
+    backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);
+    box-shadow:var(--bar-shadow);
+  }
+  .tabbar button{
+    border:0;background:transparent;color:#8f8676;border-radius:19px;min-height:56px;padding:6px 2px;
+    display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:500;
+    transition:color .25s, background .25s, transform .3s cubic-bezier(.22,1,.36,1), box-shadow .3s;
+  }
+  .tabbar button.sel{
+    color:#2e2103;font-weight:700;
+    background:linear-gradient(160deg,#E9BE5A,#C9962E 65%,#B4831F);
+    transform:translateY(-4px);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 14px 24px -8px rgba(201,150,46,.75);
+  }
+  .tabbar button:active{transform:scale(.93)}
+  .tabbar button.sel:active{transform:translateY(-4px) scale(.93)}
+  .tabbar button .bdg{position:relative}
+  .tabbar button .bdg::after{content:"";position:absolute;top:-2px;inset-inline-end:-7px;width:7px;height:7px;border-radius:50%;background:var(--gold-txt);display:none}
+  .tabbar button.live .bdg::after{display:block}
+
+  /* failed step + auto-fix */
+  .step.failed .sic2{background:rgba(207,63,58,.12);border-color:rgba(207,63,58,.5);color:var(--danger)}
+  .step.failed b{color:var(--danger)}
+  .jobs li.fail{color:#f0867f}
+  .terminal div.l .r{color:#f0867f}
+  .fixcard{
+    display:none;margin-top:14px;padding:15px 16px;border-radius:20px;
+    background:rgba(201,150,46,.1);border:1px solid rgba(201,150,46,.45);
+  }
+  .fixcard.show{display:block;animation:pageIn .4s cubic-bezier(.22,1,.36,1)}
+  .fixcard .fx-head{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14.5px;color:var(--gold-txt)}
+  .fixcard p{margin:8px 0 0;font-size:13px;line-height:1.9;color:var(--ink-2)}
+  .fixcard p b{color:var(--ink);font-family:"IBM Plex Mono",monospace;direction:ltr;display:inline-block}
+
+  /* empty states */
+  .empty-state{text-align:center;padding:52px 26px 40px}
+  .empty-state .eic{
+    width:70px;height:70px;margin:0 auto 16px;border-radius:22px;display:grid;place-items:center;color:var(--ink-3);
+    background:var(--soft-bg);border:1px dashed var(--soft-brd);
+  }
+  .empty-state b{font-size:16.5px;display:block;margin-bottom:6px}
+  .empty-state p{margin:0 auto 18px;color:var(--ink-2);font-size:13.5px;line-height:1.9;max-width:250px}
+  .empty-state .btn{width:auto;padding:0 22px;min-height:48px;display:inline-flex}
+
+  /* pull to refresh */
+  .ptr{height:0;overflow:hidden;display:flex;justify-content:center;align-items:flex-start;transition:height .3s ease}
+  .ptr.show{height:46px}
+  .ptr .ptr-in{margin-top:10px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--soft-bg);border:1px solid var(--soft-brd);color:var(--gold-txt)}
+  .ptr .spin{width:15px;height:15px}
+
+  /* avatar + change photo */
+  .avatar-wrap{position:relative;flex:none}
+  .avatar-wrap .avatar{overflow:hidden;background-size:cover;background-position:center}
+  .avatar-plus{
+    position:absolute;bottom:-3px;inset-inline-end:-3px;width:19px;height:19px;min-height:19px;border-radius:50%;
+    background:linear-gradient(150deg,#E9BE5A,#C9962E);color:#2e2103;border:2px solid var(--edge);
+    display:grid;place-items:center;padding:0;z-index:2;
+    box-shadow:0 4px 8px -2px rgba(201,150,46,.6);
+  }
+  .avatar-plus:active{transform:scale(.9)}
+
+  /* app icon picker (upload page) */
+  .iconpick{display:flex;align-items:center;gap:12px;padding:20px 16px}
+  .icon-preview{
+    width:56px;height:56px;min-height:56px;border-radius:16px;flex:none;display:grid;place-items:center;color:#2e2103;overflow:hidden;cursor:pointer;padding:0;
+    background:linear-gradient(145deg,#C9962E,#E9BE5A);background-size:cover;background-position:center;
+    border:1px solid rgba(255,255,255,.25);box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .icon-preview:active{transform:scale(.94)}
+  .iconpick b{display:block;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:165px;direction:ltr;text-align:end}
+  .iconpick .meta{display:block;font-size:12px;color:var(--ink-2);margin-top:2px;line-height:1.7}
+  .iconpick .mini-btn{flex:none}
+  .icon-remove{flex:none;width:34px;height:34px;min-height:34px;border-radius:11px;border:1px solid var(--soft-brd);background:var(--soft-bg);color:var(--ink-2);display:none;place-items:center;padding:0}
+  .icon-remove.show{display:grid}
+
+  /* store + versions */
+  .card-actions{display:flex;gap:8px;margin-top:11px}
+  .mini-btn{
+    flex:1;border:1px solid rgba(201,150,46,.4);background:rgba(201,150,46,.1);color:var(--gold-txt);
+    border-radius:12px;min-height:40px;font-size:13px;font-weight:600;font-family:inherit;
+    display:flex;align-items:center;justify-content:center;gap:7px;padding:0 10px;
+  }
+  .mini-btn:active{background:rgba(201,150,46,.22)}
+  .mini-btn.neutral{border-color:var(--soft-brd);background:var(--soft-bg);color:var(--ink-2)}
+  .ver-row{display:flex;align-items:center;gap:11px;padding:12px 2px;border-bottom:1px solid var(--line)}
+  .ver-row:last-child{border-bottom:0}
+  .ver-row b{font-size:14px;font-family:"IBM Plex Mono",monospace;direction:ltr}
+  .ver-row span{display:block;font-size:12px;color:var(--ink-2)}
+  .ver-row .cur{flex:none;font-size:11px;color:var(--gold-txt);background:rgba(201,150,46,.13);border:1px solid rgba(201,150,46,.35);padding:5px 9px;border-radius:999px}
+  .ver-row .mini-btn{flex:none;padding:0 14px}
+
+  /* signing note + auto-download note */
+  .sign-note{display:flex;gap:11px;align-items:center;padding:13px 15px;margin-top:12px;font-size:13px;line-height:1.8}
+  .sign-note .sic3{width:36px;height:36px;border-radius:11px;flex:none;display:grid;place-items:center;background:rgba(201,150,46,.14);border:1px solid rgba(201,150,46,.3);color:var(--gold-txt)}
+  .dl-note{display:none;align-items:center;justify-content:center;gap:7px;margin-top:10px;font-size:12.5px;color:var(--gold-txt);font-weight:600}
+  .dl-note.show{display:flex}
+
+  /* home-screen widget mock */
+  .widget-mock{
+    margin-top:4px;border-radius:24px;padding:15px 16px;color:#eef2f6;
+    background:linear-gradient(150deg,#232b36,#12161d);
+    border:1px solid rgba(255,255,255,.12);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 18px 34px -16px rgba(0,0,0,.5);
+  }
+  .widget-mock .w-head{display:flex;align-items:center;gap:10px}
+  .widget-mock .w-ic{width:38px;height:38px;border-radius:11px;flex:none;display:grid;place-items:center;color:#2e2103;background:linear-gradient(150deg,#E9BE5A,#C9962E)}
+  .widget-mock b{font-size:14px;display:block}
+  .widget-mock .w-head span{font-size:11.5px;color:#9aa7b4}
+  .widget-mock .w-status{margin-inline-start:auto;flex:none;display:flex;align-items:center;gap:6px;font-size:11.5px;color:#E9BE5A}
+  .widget-mock .w-status::before{content:"";width:7px;height:7px;border-radius:50%;background:#E9BE5A}
+  .widget-mock .w-body{margin-top:11px;font-size:12.5px;color:#c6d0da;display:flex;justify-content:space-between;gap:10px}
+  .widget-mock .w-body b{font-family:"IBM Plex Mono",monospace;direction:ltr;font-size:12.5px;color:#eef2f6}
+
+  /* system-style notification */
+  .notif{
+    position:absolute;top:52px;left:14px;right:14px;z-index:65;
+    display:none;align-items:center;gap:11px;padding:13px 15px;border-radius:22px;
+    background:var(--toast-bg);border:1px solid var(--bar-brd);color:var(--ink);
+    backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
+    box-shadow:var(--bar-shadow);
+    cursor:pointer;
+  }
+  .notif.show{display:flex;animation:notifIn .5s cubic-bezier(.22,1,.36,1)}
+  @keyframes notifIn{from{transform:translateY(-18px);opacity:0}}
+  .notif .n-ic{width:38px;height:38px;border-radius:12px;flex:none;display:grid;place-items:center;color:#2e2103;background:linear-gradient(150deg,#E9BE5A,#C9962E)}
+  .notif b{font-size:14px;display:block}
+  .notif span{font-size:12px;color:var(--ink-2);font-family:"IBM Plex Mono",monospace;direction:ltr;display:block;text-align:end}
+  .notif .n-tag{margin-inline-start:auto;flex:none;font-size:10.5px;color:var(--ink-3)}
+
+  /* APK decompile */
+  .apkfile{display:flex;gap:11px;align-items:center;width:100%;padding:12px 14px;margin-bottom:9px;text-align:start;color:inherit;font:inherit;cursor:pointer}
+  .apkfile .fic2{flex:none;width:38px;height:38px;border-radius:11px;display:grid;place-items:center;color:var(--gold-txt);background:rgba(201,150,46,.12);border:1px solid rgba(201,150,46,.3);font-size:9px;font-weight:700;letter-spacing:.03em}
+  .apkfile b{font-family:"IBM Plex Mono",monospace;direction:ltr;text-align:left;font-size:12.5px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px}
+  .apkfile span{font-size:11px;color:var(--ink-2)}
+  .apkfile .tag{margin-inline-start:auto;flex:none;font-size:10.5px;font-weight:600;padding:4px 8px;border-radius:999px}
+  .tag-edit{color:var(--gold-txt);background:rgba(201,150,46,.13);border:1px solid rgba(201,150,46,.35)}
+  .tag-err{color:#fff;background:var(--danger)}
+  .editor-area{width:100%;min-height:210px;border-radius:16px;border:1px solid rgba(255,255,255,.14);background:#10151d;color:#e8e2d2;font-family:"IBM Plex Mono",monospace;font-size:12.5px;line-height:1.8;padding:12px;direction:ltr;text-align:left;resize:vertical;margin-top:12px}
+  .errcard{display:none;margin-top:12px;padding:14px 15px;border-radius:18px;background:rgba(207,63,58,.09);border:1px solid rgba(207,63,58,.5)}
+  .errcard.show{display:block;animation:pageIn .4s cubic-bezier(.22,1,.36,1)}
+  .errcard b{color:var(--danger);font-size:14px;display:block;margin-bottom:5px}
+  .errcard p{margin:0 0 11px;font-size:12.5px;line-height:1.9;color:var(--ink-2)}
+  .errcard p code{font-family:"IBM Plex Mono",monospace;direction:ltr;display:inline-block;color:var(--danger)}
+
+  /* OAuth sheet */
+  .sheet-veil{
+    position:absolute;inset:0;z-index:50;background:rgba(2,4,6,.55);
+    backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+    opacity:0;pointer-events:none;transition:opacity .35s;
+  }
+  .sheet-veil.open{opacity:1;pointer-events:auto}
+  .sheet{
+    position:absolute;left:10px;right:10px;bottom:10px;z-index:51;border-radius:30px;padding:10px 20px 22px;
+    background:var(--sheet-bg);
+    border:1px solid var(--bar-brd);
+    backdrop-filter:blur(30px) saturate(170%);-webkit-backdrop-filter:blur(30px) saturate(170%);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 -18px 50px rgba(0,0,0,.5);
+    display:none;
+  }
+  .sheet.open{display:block;animation:sheetUp .5s cubic-bezier(.22,1,.36,1)}
+  @keyframes sheetUp{from{transform:translateY(60px);opacity:.4}}
+  .sheet .grab{width:42px;height:5px;border-radius:99px;background:var(--grab);margin:2px auto 16px}
+  .sheet .gh-head{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+  .sheet .gh-head .avatar{width:46px;height:46px;border-radius:50%}
+  .sheet h3{margin:0;font-size:17px}
+  .sheet .gh-head p{margin:2px 0 0;color:var(--ink-2);font-size:12.5px;font-family:"IBM Plex Mono",monospace;direction:ltr;text-align:end}
+  .sheet .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .sheet .row2 .btn{min-height:50px;font-size:15px;border-radius:15px}
+
+  /* toast */
+  .toast{
+    position:absolute;top:56px;left:50%;transform:translate(-50%,-16px);z-index:60;
+    display:flex;align-items:center;gap:9px;padding:11px 16px;border-radius:999px;font-size:13.5px;font-weight:500;
+    background:var(--toast-bg);
+    border:1px solid var(--bar-brd);color:var(--ink);white-space:nowrap;
+    backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
+    box-shadow:var(--bar-shadow);
+    opacity:0;pointer-events:none;transition:opacity .35s,transform .35s;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .toast svg{color:var(--gold-txt);flex:none}
+
+  /* activation lock */
+  .lock-hero{
+    width:92px;height:92px;margin:34px auto 18px;border-radius:28px;display:grid;place-items:center;color:#2e2103;
+    background:linear-gradient(150deg,#E9BE5A,#C9962E);
+    border:1px solid rgba(255,255,255,.55);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 24px 44px -14px rgba(201,150,46,.55);
+  }
+  .device-chip{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;margin:0 auto 16px;max-width:320px;
+    font-size:12.5px;color:var(--ink-2);
+  }
+  .device-chip b{font-family:"IBM Plex Mono",monospace;direction:ltr;color:var(--ink);font-size:12.5px;letter-spacing:.04em}
+  .device-chip .dot-live{width:7px;height:7px;border-radius:50%;background:#cf3f3a;flex:none;box-shadow:0 0 0 4px rgba(207,63,58,.14)}
+  .device-chip.unlocked .dot-live{background:#12a244;box-shadow:0 0 0 4px rgba(18,162,68,.14)}
+  .code-field{padding:6px 14px 8px}
+  .code-field label{display:block;text-align:start;font-size:13px;font-weight:600;margin:6px 2px 8px;color:var(--ink)}
+  .code-field input{
+    width:100%;background:transparent;border:0;outline:0;color:var(--ink);
+    font-family:"IBM Plex Mono",monospace;font-size:19px;font-weight:600;letter-spacing:.14em;
+    direction:ltr;text-align:center;min-height:52px;text-transform:uppercase;
+  }
+  .code-field input::placeholder{color:var(--ink-3);letter-spacing:.1em;font-weight:400}
+  .activate-err{display:none;align-items:center;gap:7px;margin-top:10px;font-size:13px;font-weight:600;color:var(--danger);text-align:start}
+  .activate-err.show{display:flex}
+  .activate-note{display:flex;gap:10px;align-items:flex-start;padding:13px 15px;margin-top:16px;font-size:12.5px;line-height:1.9;color:var(--ink-2);text-align:start}
+  .activate-note .sic3{width:34px;height:34px;border-radius:10px;flex:none;display:grid;place-items:center;background:rgba(201,150,46,.14);border:1px solid rgba(201,150,46,.3);color:var(--gold-txt)}
+  /* activation codes in settings */
+  .code-row{display:flex;align-items:center;gap:11px;padding:13px 16px;border-bottom:1px solid var(--line)}
+  .code-row:last-child{border-bottom:0}
+  .code-row .cmeta{flex:1;min-width:0}
+  .code-row .cmeta b{font-family:"IBM Plex Mono",monospace;direction:ltr;display:block;text-align:end;font-size:13.5px;letter-spacing:.05em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .code-row .cmeta span{font-size:12px;color:var(--ink-2);display:block;margin-top:2px}
+  .code-pill{flex:none;font-size:11px;font-weight:700;padding:5px 9px;border-radius:999px}
+  .pill-free{color:#128a3e;background:rgba(18,138,62,.12);border:1px solid rgba(18,138,62,.3)}
+  .pill-used{color:var(--gold-txt);background:rgba(201,150,46,.13);border:1px solid rgba(201,150,46,.35)}
+  .pill-revoked{color:var(--danger);background:rgba(207,63,58,.09);border:1px solid rgba(207,63,58,.35)}
+  .screen.dark .pill-free{color:#4ade80}
+  .code-icon-btn{flex:none;width:36px;height:36px;min-height:36px;border-radius:11px;border:1px solid var(--soft-brd);background:var(--soft-bg);color:var(--ink-2);display:grid;place-items:center;padding:0}
+  .device-row{display:flex;align-items:center;gap:11px;padding:19px 16px;border-bottom:1px solid var(--line)}
+  .device-row:last-child{border-bottom:0}
+  .device-row .cmeta{flex:1;min-width:0}
+  .device-row .cmeta b{font-size:14px;display:block}
+  .device-row .cmeta span{font-family:"IBM Plex Mono",monospace;direction:ltr;display:block;text-align:end;font-size:12px;color:var(--ink-2);margin-top:3px;letter-spacing:.04em}
+  .device-row .dev-btn{flex:none;padding:0 13px}
+  .device-row .dev-btn.off{border-color:rgba(207,63,58,.45);background:rgba(207,63,58,.08);color:var(--danger)}
+  .protected-badge{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;font-weight:600;color:var(--gold-txt);background:rgba(201,150,46,.12);border:1px solid rgba(201,150,46,.35);padding:6px 11px;border-radius:999px}
+
+  /* security log + owner gate */
+  .log-row{display:flex;gap:10px;align-items:flex-start;padding:13px 16px;border-bottom:1px solid var(--line);font-size:13px}
+  .log-row:last-child{border-bottom:0}
+  .log-row .lt{flex:none;font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--ink-3);direction:ltr;padding-top:3px}
+  .log-row .lx{flex:1;line-height:1.85}
+  .code-input{
+    width:100%;background:var(--soft-bg);border:1px solid var(--soft-brd);border-radius:14px;padding:0 14px;min-height:52px;
+    font-family:"IBM Plex Mono",monospace;font-size:17px;font-weight:600;letter-spacing:.12em;direction:ltr;text-align:center;
+    text-transform:uppercase;color:var(--ink);outline:0;
+  }
+  .code-input::placeholder{color:var(--ink-3);font-weight:400;letter-spacing:.08em}
+
+  /* server verification + obfuscation */
+  .verify-card{margin-top:14px;padding:4px 16px}
+  .v-row{display:flex;align-items:center;gap:11px;padding:11px 0;border-bottom:1px solid var(--line)}
+  .v-row:last-child{border-bottom:0}
+  .v-row .v-ic{width:32px;height:32px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--soft-bg);border:1px solid var(--soft-brd);color:var(--ink-3)}
+  .v-row.done .v-ic{background:linear-gradient(140deg,#E9BE5A,#C9962E);color:#2e2103;border-color:transparent}
+  .v-row b{font-size:13.5px;display:block}
+  .v-row .sub{font-size:12px;color:var(--ink-2);display:block;margin-top:1px;line-height:1.7}
+  .wf-code{
+    margin:2px 16px 14px;border-radius:14px;background:#10151d;border:1px solid var(--term-brd);
+    padding:12px 14px;font-family:"IBM Plex Mono",monospace;font-size:11px;line-height:1.9;
+    direction:ltr;text-align:left;color:#d8d0bc;white-space:pre-wrap;word-break:break-all;
+  }
+  .wf-code .y{color:#e3b341}.wf-code .g{color:#E9BE5A}.wf-code .d{color:#8b97a1}
+
+  @media (max-width:920px){
+    .layout{padding-top:14px}
+    .stage{position:static}
+    .screen{height:min(830px,calc(100vh - 60px))}
+  }
+  .switch{margin-inline-start:auto;flex:none;width:52px;height:32px;border-radius:999px;background:var(--track);border:1px solid var(--soft-brd);position:relative;transition:background .3s}
+  .switch i{position:absolute;top:3px;inset-inline-start:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(20,26,33,.3);transition:transform .3s cubic-bezier(.22,1,.36,1)}
+  .screen.dark .switch{background:linear-gradient(140deg,#E9BE5A,#C9962E);border-color:transparent}
+  .screen.dark .switch i{transform:translateX(-20px)}
+  .switch.on{background:linear-gradient(140deg,#E9BE5A,#C9962E);border-color:transparent}
+  .switch.on i{transform:translateX(-20px)}
+  .switch.snd{background:var(--track)}
+  .switch.snd.on{background:linear-gradient(140deg,#E9BE5A,#C9962E);border-color:transparent}
+  .screen.dark .switch.snd:not(.on){background:var(--track);border-color:var(--soft-brd)}
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{animation-duration:.001s !important;transition-duration:.001s !important}
+  }
+</style>
+</head>
+<body>
+<div class="ambient" aria-hidden="true"></div>
+
+<main class="layout">
+  <!-- ======= phone ======= -->
+  <section class="stage" aria-label="نموذج واجهة التطبيق">
+    <div class="phone">
+      <div class="screen" id="screen">
+        <div class="screen-bg" aria-hidden="true"></div>
+        <div class="island" aria-hidden="true"></div>
+
+        <div class="statusbar" aria-hidden="true">
+          <span id="clock">21:47</span>
+          <span class="sic">
+            <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1" opacity=".35"/></svg>
+            <svg width="25" height="12" viewBox="0 0 25 12" fill="none"><rect x=".5" y=".5" width="21" height="11" rx="3.5" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="15" height="8" rx="2" fill="currentColor"/><path d="M23.5 4v4a2.2 2.2 0 0 0 0-4Z" fill="currentColor" opacity=".4"/></svg>
+          </span>
+        </div>
+
+        <div class="pages">
+
+          <!-- ===== PAGE: activation lock ===== -->
+          <section class="page active" id="page-activate" aria-label="تفعيل التطبيق">
+            <div class="lock-hero">
+              <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#2e2103" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.6" fill="#2e2103" stroke="none"/><path d="M12 16.8v1.4" stroke="#2e2103" stroke-width="2"/></svg>
+            </div>
+            <div class="connect-head" style="margin-bottom:18px">
+              <h2>التطبيق مقفل</h2>
+              <p style="margin:8px auto 0;color:var(--ink-2);font-size:14px;line-height:1.9;max-width:290px">أدخل كود التفعيل لفتح التطبيق</p>
+            </div>
+
+            <div class="glass-soft device-chip" id="deviceChip">
+              <span style="display:flex;align-items:center;gap:8px"><span class="dot-live" aria-hidden="true"></span> هذا الجهاز غير مفعّل</span>
+              <b>GB-DEV-A3F9-7K2</b>
+            </div>
+
+            <div class="glass code-field" id="codeField">
+              <label for="activationInput">كود التفعيل</label>
+              <input id="activationInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="GB-••••-••" aria-label="كود التفعيل" />
+              <div class="activate-err" id="activateErr" role="alert">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
+                <span id="activateErrText">الكود غير صحيح — تأكد منه وحاول مرة أخرى</span>
+              </div>
+            </div>
+
+            <button class="btn btn-gold" id="btnActivate" type="button" style="margin-top:14px">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2"/></svg>
+              تفعيل وفتح التطبيق
+            </button>
+          </section>
+
+          <!-- ===== PAGE: connect ===== -->
+          <section class="page" id="page-connect" aria-label="ربط الحساب">
+            <div class="hero-mark">
+              <svg width="54" height="54" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                <rect x="13" y="4" width="22" height="40" rx="6" stroke="#2e2103" stroke-width="3.2"/>
+                <path d="M19.5 19.5 15 24l4.5 4.5M28.5 19.5 33 24l-4.5 4.5" stroke="#2e2103" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M21.5 38.5h5" stroke="#2e2103" stroke-width="3.2" stroke-linecap="round"/>
+                <circle cx="38.5" cy="10.5" r="5.5" fill="#2e2103"/>
+                <path d="M36.2 10.5h4.6M38.5 8.2v4.6" stroke="#E9BE5A" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="connect-head">
+              <h2>اربط حسابك في GitHub</h2>
+            </div>
+
+            <div class="glass perms">
+              <ul>
+                <li>
+                  <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="m7 9 5-5 5 5"/><path d="M12 4v12"/></svg></span>
+                  <div>إنشاء مستودعات ورفع الملفات</div>
+                </li>
+                <li>
+                  <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3" fill="currentColor" stroke="none"/></svg></span>
+                  <div>تشغيل GitHub Actions</div>
+                </li>
+                <li>
+                  <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+                  <div>يبقى الإذن على هاتفك فقط</div>
+                </li>
+              </ul>
+            </div>
+
+            <button class="btn btn-gold" id="btnConnect" type="button">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.28 1.06.78.57 1.57 1.57 3.17 0 1.08-.01 1.95-.01 2.22 0 .3.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+              ربط حساب GitHub
+            </button>
+          </section>
+
+          <!-- ===== PAGE: home / upload ===== -->
+          <section class="page" id="page-home" aria-label="رفع مشروع جديد">
+            <div class="appbar">
+              <div class="who">
+                <span class="avatar-wrap">
+                  <span class="avatar avatar-photo" aria-hidden="true">Y</span>
+                  <button class="avatar-plus" id="btnAvatarPlus" type="button" aria-label="تغيير الصورة الشخصية">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                  </button>
+                  <input type="file" id="avatarInput" accept="image/*" hidden aria-label="اختيار صورة شخصية" />
+                </span>
+                <div><b>f0uri</b><span>الحساب مرتبط</span></div>
+              </div>
+              <button class="iconbtn" type="button" aria-label="الإشعارات" data-toast="لا توجد إشعارات جديدة">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                <span class="dot" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <h3 class="sec-title" style="margin-top:2px">مشروع جديد <small>ملف ZIP يحتوي على كود التطبيق</small></h3>
+
+            <div class="glass dropzone" id="dropzone">
+              <input type="file" id="fileInput" accept=".zip,application/zip" aria-label="اختيار ملف ZIP" />
+              <div class="dz-ic">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 .5 8.97"/><path d="M12 12v9"/><path d="m8 17 4-4 4 4"/></svg>
+              </div>
+              <b>اسحب ملف ZIP هنا أو اضغط للاختيار</b>
+              <p>بحد أقصى 200MB</p>
+            </div>
+
+            <div class="glass filechip" id="fileChip">
+              <span class="fic">ZIP</span>
+              <div style="min-width:0"><b id="fileName">—</b><span id="fileMeta">—</span></div>
+              <button class="x" id="fileRemove" type="button" aria-label="حذف الملف">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+            <button class="demo-link" id="btnDemoFile" type="button">ليس لديك ملف الآن؟ جرّب ملفًا تجريبيًا</button>
+
+            <h3 class="sec-title">اسم المستودع</h3>
+            <div class="glass field" id="repoField">
+              <div class="inwrap" style="padding-top:12px">
+                <input id="repoName" type="text" autocomplete="off" spellcheck="false" placeholder="username" />
+              </div>
+              <div class="repo-status" id="repoStatus" hidden>
+                <span class="rs-ic" id="repoStatusIcon" aria-hidden="true"></span>
+                <span id="repoStatusText"></span>
+              </div>
+            </div>
+
+            <h3 class="sec-title">الخصوصية</h3>
+            <div class="glass-soft segmented" id="visibilitySeg" role="group" aria-label="خصوصية المستودع">
+              <span class="thumb" aria-hidden="true"></span>
+              <button type="button" class="sel" data-vis="public" aria-pressed="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 0 20 15.3 15.3 0 0 1 0-20Z"/></svg>
+                عام
+              </button>
+              <button type="button" data-vis="private" aria-pressed="false">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+                خاص
+              </button>
+            </div>
+
+            <h3 class="sec-title">أيقونة التطبيق <small>تظهر على شاشة الهاتف بعد التثبيت</small></h3>
+            <div class="glass-soft iconpick">
+              <button class="icon-preview" id="iconPreview" type="button" aria-label="إضافة أيقونة التطبيق">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>
+              </button>
+              <div style="flex:1;min-width:0">
+                <b id="iconName">الأيقونة الافتراضية</b>
+                <span class="meta" id="iconMeta">اختر صورة مربعة لتكون أيقونة تطبيقك</span>
+              </div>
+              <button type="button" class="mini-btn" id="btnPickIcon">إضافة أيقونة</button>
+              <button type="button" class="icon-remove" id="btnRemoveIcon" aria-label="حذف الأيقونة المختارة">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+              <input type="file" id="iconInput" accept="image/*" hidden aria-label="اختيار أيقونة التطبيق" />
+            </div>
+
+            <div style="height:12px"></div>
+            <button class="btn btn-gold" id="btnUpload" type="button" disabled>
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+              رفع التطبيق وبناؤه
+            </button>
+          </section>
+
+          <!-- ===== PAGE: build ===== -->
+          <section class="page" id="page-build" aria-label="تقدّم البناء">
+            <div class="appbar">
+              <div class="who">
+                <span class="avatar" aria-hidden="true" style="background:linear-gradient(140deg,#F0CD78,#C9962E)">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2e2103" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/></svg>
+                </span>
+                <div><b id="buildRepoName" style="font-family:'IBM Plex Mono',monospace;direction:ltr;text-align:end">—</b><span style="color:var(--ink-2)">GitHub Actions</span></div>
+              </div>
+              <span class="glass-soft" style="padding:8px 12px;font-size:12px;color:var(--gold-txt)" id="buildStateChip">لا يوجد بناء</span>
+            </div>
+
+            <div class="glass empty-state" id="buildEmpty">
+              <span class="eic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>
+              <b>لا يوجد بناء حاليًا</b>
+              <p>ارفع ملف ZIP من صفحة الرفع لبدء أول بناء لك.</p>
+              <button class="btn btn-gold" type="button" id="btnEmptyBuild">ابدأ بناءً جديدًا</button>
+            </div>
+
+            <div id="buildContent" style="display:none">
+            <div class="glass ringwrap">
+              <div class="ring" role="img" aria-label="نسبة تقدم البناء">
+                <svg width="96" height="96" viewBox="0 0 96 96">
+                  <circle cx="48" cy="48" r="41" fill="none" stroke="currentColor" stroke-width="8"/>
+                  <circle id="ringFg" cx="48" cy="48" r="41" fill="none" stroke="url(#ringGrad)" stroke-width="8" stroke-linecap="round" stroke-dasharray="257.6" stroke-dashoffset="257.6"/>
+                  <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E9BE5A"/><stop offset="1" stop-color="#C9962E"/></linearGradient></defs>
+                </svg>
+                <span class="pct" id="ringPct">0%</span>
+              </div>
+              <div>
+                <b id="ringTitle">جارٍ تجهيز البناء…</b>
+                <p><span class="eta" id="etaLabel">تبقّى نحو 3 دقائق</span></p>
+              </div>
+            </div>
+
+            <div class="glass-soft verify-card" id="verifyCard">
+              <div class="v-row" id="verifyRow">
+                <span class="v-ic" id="verifyIcon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/></svg></span>
+                <div style="flex:1;min-width:0"><b>التحقق من الخادم — سرّ البناء</b><span class="sub" id="verifyText">ينتظر بدء البناء…</span></div>
+                <span class="code-pill pill-free" id="verifyPill" hidden>تم التحقق</span>
+              </div>
+              <div class="v-row done">
+                <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5c2 0 3.7.6 5.2 1.5M22 12s-3.5 6.5-10 6.5c-2 0-3.7-.6-5.2-1.5"/><path d="m4 4 16 16"/></svg></span>
+                <div style="flex:1;min-width:0"><b>تعتيم الكود — R8</b><span class="sub">minifyEnabled · تُختصر أسماء الكود وتُحذف الأجزاء غير المستخدمة قبل التوقيع</span></div>
+                <span class="code-pill pill-used">مفعّل</span>
+              </div>
+              <div class="v-row done">
+                <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.6-3.4 3.2-5.2 6.5-5.2 1.2 0 2.3.3 3.2.8"/><path d="m15.5 17.5 2 2 3.5-4"/></svg></span>
+                <div style="flex:1;min-width:0"><b>فحص مالك المستودع</b><span class="sub">يتوقف البناء إذا كان المستودع نسخة (Fork) لا تخصّ المالك — حتى لو امتلك المنسوخ الكود كاملًا</span></div>
+                <span class="code-pill pill-used">مفعّل</span>
+              </div>
+            </div>
+
+            <div class="glass steps" id="stepsList">
+              <div class="step" data-step="0">
+                <span class="sic2"></span>
+                <div style="flex:1;min-width:0"><b>رفع الملف وفكّ الضغط</b><span class="stxt">جارٍ الانتظار…</span><div class="bar"><i></i></div></div>
+              </div>
+              <div class="step" data-step="1">
+                <span class="sic2"></span>
+                <div style="flex:1;min-width:0"><b>إنشاء المستودع</b><span class="stxt">جارٍ الانتظار…</span><div class="bar"><i></i></div></div>
+              </div>
+              <div class="step" data-step="2">
+                <span class="sic2"></span>
+                <div style="flex:1;min-width:0"><b>دفع الملفات وملف البناء</b><span class="stxt">جارٍ الانتظار…</span><div class="bar"><i></i></div></div>
+              </div>
+              <div class="step" data-step="3">
+                <span class="sic2"></span>
+                <div style="flex:1;min-width:0">
+                  <b>بناء التطبيق — GitHub Actions</b><span class="stxt">جارٍ الانتظار…</span><div class="bar"><i></i></div>
+                  <ul class="jobs" id="jobsList">
+                    <li data-job="0"><span class="st"></span>actions/checkout@v4<span class="tm"></span></li>
+                    <li data-job="1"><span class="st"></span>setup-java · JDK 17<span class="tm"></span></li>
+                    <li data-job="2"><span class="st"></span>setup-gradle · 8.7<span class="tm"></span></li>
+                    <li data-job="3"><span class="st"></span>./gradlew assembleRelease<span class="tm"></span></li>
+                    <li data-job="4"><span class="st"></span>upload-artifact · app.apk<span class="tm"></span></li>
+                  </ul>
+                </div>
+              </div>
+              <div class="step" data-step="4">
+                <span class="sic2"></span>
+                <div style="flex:1;min-width:0"><b>تجهيز الـ APK للتثبيت</b><span class="stxt">جارٍ الانتظار…</span><div class="bar"><i></i></div></div>
+              </div>
+            </div>
+
+            <div class="fixcard" id="fixCard">
+              <div class="fx-head">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z"/></svg>
+                <span id="fixTitle">الإصلاح التلقائي</span>
+                <span class="spin" id="fixSpin" style="margin-inline-start:auto"></span>
+              </div>
+              <p id="fixText">اكتُشف خطأ في البناء. يُقرأ الخطأ ويُصلَح ثم يُعاد البناء تلقائيًا.</p>
+            </div>
+
+            <div class="terminal" id="terminal" aria-label="سجل البناء">
+              <div class="t-head" aria-hidden="true"><i style="background:#f85149"></i><i style="background:#e3b341"></i><i style="background:var(--gold-txt)"></i></div>
+            </div>
+            </div>
+          </section>
+
+          <!-- ===== PAGE: done ===== -->
+          <section class="page" id="page-done" aria-label="اكتمل البناء">
+            <div class="done-hero">
+              <div class="done-check">
+                <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+              </div>
+              <h2>اكتمل البناء بنجاح</h2>
+              <p>التطبيق جاهز للتثبيت على هاتفك</p>
+            </div>
+
+            <div class="glass appcard">
+              <span class="appic" id="doneAppIcon">
+                <svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>
+              </span>
+              <div><b id="doneAppName">my-app</b><span id="doneAppMeta">app-release.apk</span></div>
+              <span class="badge">جاهز</span>
+            </div>
+
+            <div class="meta3">
+              <div class="glass-soft m"><b id="metaSize">—</b><span>حجم الـ APK</span></div>
+              <div class="glass-soft m"><b>2m 41s</b><span>مدة البناء</span></div>
+              <div class="glass-soft m"><b id="metaVis">عام</b><span>المستودع</span></div>
+            </div>
+
+            <div class="glass-soft sign-note">
+              <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3"/><path d="M16 5l3 3"/></svg></span>
+              <div>الـ APK موقّع بمفتاحك الخاص — تُثبَّت التحديثات فوق النسخة الحالية دون حذفها.</div>
+            </div>
+
+            <div class="glass-soft sign-note">
+              <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span>
+              <div>بُني هذا الـ APK بعد التحقق من سرّ البناء في الخادم، وكوده معتّم بـ R8 — فكّه وقراءته أصعب بكثير.</div>
+            </div>
+
+            <div class="glass-soft sign-note">
+              <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.6A4 4 0 0 0 6 19h11.5Z"/><path d="M12 12v9"/><path d="m8 17 4-4 4 4"/></svg></span>
+              <div>حُفظ هذا المشروع وتطبيقه في حسابك على GitHub — يبقى متاحًا للتنزيل وإعادة التثبيت في أي وقت، حتى لو حذفت التطبيق من هاتفك.</div>
+            </div>
+
+            <div class="install-zone">
+              <button class="btn btn-gold" id="btnInstall" type="button">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg>
+                <span id="installLabel">تثبيت التطبيق</span>
+              </button>
+              <div class="install-progress" aria-hidden="true"><i id="installBar"></i></div>
+            </div>
+            <div class="dl-note" id="dlNote">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+              حُمّل الـ APK تلقائيًا عند انتهاء البناء
+            </div>
+
+            <div class="linkrow">
+              <button class="btn btn-ghost" id="btnOpenRepo" type="button">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.28 1.06.78.57 1.57 1.57 3.17 0 1.08-.01 1.95-.01 2.22 0 .3.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+                فتح المستودع
+              </button>
+              <button class="btn btn-ghost" id="btnNewBuild" type="button">بناء جديد</button>
+            </div>
+          </section>
+
+          <!-- ===== PAGE: projects / build history ===== -->
+          <section class="page" id="page-projects" aria-label="سجل البناءات">
+            <div class="ptr" id="ptr" aria-hidden="true"><span class="ptr-in"><span class="spin"></span></span></div>
+            <div class="appbar">
+              <h3 style="margin:0;font-size:20px">سجل البناءات</h3>
+              <button class="iconbtn" type="button" aria-label="مشروع جديد" id="btnPlus">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <div class="glass-soft sign-note" style="margin-top:0;margin-bottom:14px">
+              <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.6A4 4 0 0 0 6 19h11.5Z"/><path d="M12 12v9"/><path d="m8 17 4-4 4 4"/></svg></span>
+              <div>مشاريعك وتطبيقاتك محفوظة في حسابك على GitHub<span id="projectsBackupCount"></span> — تبقى محفوظة حتى لو حذفت التطبيق من هاتفك، وتعود كاملة عند ربط الحساب نفسه من جديد.</div>
+            </div>
+            <div class="glass empty-state" id="projectsEmpty">
+              <span class="eic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span>
+              <b>لا توجد بناءات بعد</b>
+              <p>ستظهر هنا جميع التطبيقات التي تبنيها، بكل إصداراتها.</p>
+              <button class="btn btn-ghost" type="button" id="btnRestoreEmpty" style="display:none">استعادة المشاريع المحفوظة من GitHub</button>
+            </div>
+            <div id="projectsList"></div>
+          </section>
+
+          <!-- ===== PAGE: store ===== -->
+          <section class="page" id="page-store" aria-label="متجري">
+            <div class="appbar">
+              <h3 style="margin:0;font-size:20px">متجري</h3>
+            </div>
+            <div class="glass empty-state" id="storeEmpty">
+              <span class="eic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7 5.5 3h13L20 7"/><path d="M4 7h16v3a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-1-2Z"/><path d="M5.5 12.5V21h13v-8.5"/><path d="M9.5 21v-6h5v6"/></svg></span>
+              <b>متجرك فارغ</b>
+              <p>كل تطبيق تبنيه يظهر هنا، وتستطيع إرساله إلى أصدقائك برابط.</p>
+            </div>
+            <div id="storeList"></div>
+          </section>
+
+          <!-- ===== PAGE: apk decompile (separate place from repo upload) ===== -->
+          <section class="page" id="page-apk" aria-label="تفكيك APK">
+            <div class="appbar">
+              <h3 style="margin:0;font-size:20px">تفكيك APK</h3>
+              <button class="iconbtn" type="button" id="btnApkBack" aria-label="رجوع">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+              </button>
+            </div>
+
+            <div class="glass dropzone" id="apkDrop">
+              <input type="file" id="apkInput" accept=".apk,application/vnd.android.package-archive" aria-label="اختيار ملف APK" />
+              <div class="dz-ic">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z"/></svg>
+              </div>
+              <b>اختر ملف APK لفكّه</b>
+              <p>تظهر ملفاته، تعدّلها، ثم تعيد تجميعه</p>
+            </div>
+            <button class="demo-link" id="btnDemoApk" type="button">ليس لديك APK الآن؟ جرّب ملفًا تجريبيًا</button>
+
+            <div id="apkWorkspace" style="display:none">
+              <h3 class="sec-title"><span id="apkName" style="font-family:'IBM Plex Mono',monospace;direction:ltr">app.apk</span><small id="apkCount"></small></h3>
+              <div id="apkFiles"></div>
+              <div class="errcard" id="apkError">
+                <b>خطأ يمنع إعادة التجميع</b>
+                <p id="apkErrorText"></p>
+                <button type="button" class="mini-btn" id="btnGoError" style="border-color:rgba(207,63,58,.55);color:var(--danger);background:rgba(207,63,58,.07)">فتح الملف عند موضع الخطأ</button>
+              </div>
+              <button class="btn btn-gold" id="btnRebuildApk" type="button" style="margin-top:14px">
+                <span id="rebuildLabel">إعادة التجميع والتوقيع بمفتاحك</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- ===== PAGE: settings ===== -->
+          <section class="page" id="page-settings" aria-label="الإعدادات">
+            <div class="appbar"><h3 style="margin:0;font-size:20px">الإعدادات</h3></div>
+            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
+              <div class="setrow">
+                <span class="sic3"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.28 1.06.78.57 1.57 1.57 3.17 0 1.08-.01 1.95-.01 2.22 0 .3.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg></span>
+                <div><b>حساب GitHub</b><span>f0uri · مرتبط</span></div>
+                <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></span>
+              </div>
+              <button class="setrow" type="button" data-toast="مفتاح التوقيع محفوظ على هاتفك">
+                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3"/><path d="M16 5l3 3"/></svg></span>
+                <div><b>توقيع الـ APK</b><span>بمفتاحك الخاص · تحديثات دون حذف</span></div>
+                <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></span>
+              </button>
+              <button class="setrow" type="button" id="btnTheme" role="switch" aria-checked="false">
+                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></span>
+                <div><b>المظهر الداكن</b></div>
+                <span class="switch" aria-hidden="true"><i></i></span>
+              </button>
+              <button class="setrow" type="button" id="btnSound" role="switch" aria-checked="true">
+                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.6 5.4a9 9 0 0 1 0 13.2"/></svg></span>
+                <div><b>صوت النقر</b><span>صوت عند الضغط على الأزرار</span></div>
+                <span class="switch snd on" aria-hidden="true"><i></i></span>
+              </button>
+            </div>
+
+            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px;margin-top:12px">
+              <div class="setrow" style="cursor:default">
+                <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span>
+                <div><b>حالة التفعيل</b><span id="activationStatusText">مفعّل على هذا الجهاز · GB-DEV-A3F9-7K2</span></div>
+                <span class="code-pill pill-used" id="activationRolePill">مفعّل</span>
+              </div>
+            </div>
+
+            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px;margin-top:14px">
+              <div class="setrow" style="cursor:default">
+                <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 13.5v2"/></svg></span>
+                <div><b>حماية المستودع</b><span>سرّ البناء وفحص المالك ومفتاح التوقيع كلها خارج المستودع — نسخة منه عند غيرك لا تعمل</span></div>
+                <span class="code-pill pill-free">قوي</span>
+              </div>
+            </div>
+
+            <h3 class="sec-title">حفظ المشاريع والتطبيقات <small>يبقى حتى لو حُذف التطبيق</small></h3>
+            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
+              <button class="setrow" type="button" id="btnAutoSave" role="switch" aria-checked="true">
+                <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.6A4 4 0 0 0 6 19h11.5Z"/><path d="M12 12v9"/><path d="m8 17 4-4 4 4"/></svg></span>
+                <div><b>الحفظ التلقائي في GitHub</b><span>كل مشروع وتطبيق يُبنى يُحفظ فورًا في حسابك</span></div>
+                <span class="switch on" aria-hidden="true"><i></i></span>
+              </button>
+              <div class="setrow" style="cursor:default">
+                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span>
+                <div><b>المشاريع المحفوظة</b><span id="backupCountText">لا توجد مشاريع محفوظة بعد — أول بناء سيُحفظ تلقائيًا</span></div>
+                <span class="code-pill pill-free" id="backupPill">مفعّل</span>
+              </div>
+              <div class="setrow" style="cursor:default">
+                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></span>
+                <div><b>آخر مزامنة مع GitHub</b><span id="backupSyncText">—</span></div>
+              </div>
+              <button class="setrow" type="button" id="btnRestoreProjects">
+                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg></span>
+                <div><b>استعادة المشاريع والتطبيقات</b><span>استرجاع كل ما بنيته من حساب GitHub</span></div>
+                <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></span>
+              </button>
+            </div>
+            <div class="glass-soft sign-note">
+              <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span>
+              <div>حذف التطبيق من الهاتف لا يحذف شيئًا من مشاريعك: المستودعات وملفات الـ APK وكل إصداراتها تبقى في حسابك على GitHub، وتعود كاملة عند إعادة تثبيت التطبيق وربط الحساب نفسه.</div>
+            </div>
+
+            <div id="ownerSettings" hidden style="margin-top:14px">
+              <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
+                <button class="setrow" type="button" id="btnOwnerSettings">
+                  <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span>
+                  <div><b>إعدادات المالك</b></div>
+                  <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></span>
+                </button>
+              </div>
+            </div>
+
+            <h3 class="sec-title">ودجت الشاشة الرئيسية</h3>
+            <div class="widget-mock" aria-label="معاينة ودجت الشاشة الرئيسية">
+              <div class="w-head">
+                <span class="w-ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/></svg></span>
+                <div><b>GitBuild</b><span>حالة آخر بناء</span></div>
+                <span class="w-status" id="widgetStatus">لا يوجد بناء</span>
+              </div>
+              <div class="w-body"><span>آخر تطبيق</span><b id="widgetRepo">—</b></div>
+            </div>
+            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px;margin-top:16px">
+              <button class="setrow" type="button" id="btnDisconnect" style="color:var(--danger)">
+                <span class="sic3" style="color:var(--danger)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></span>
+                <div><b>فصل الحساب</b></div>
+              </button>
+            </div>
+          </section>
+
+          <!-- ===== PAGE: owner settings ===== -->
+          <section class="page" id="page-owner" aria-label="إعدادات المالك">
+            <div class="appbar" style="justify-content:flex-start;gap:10px">
+              <button class="iconbtn" type="button" id="btnOwnerBack" aria-label="رجوع">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+              </button>
+              <h3 style="margin:0;font-size:20px">إعدادات المالك</h3>
+            </div>
+
+            <div class="glass" style="padding:16px;border-radius:22px">
+              <b style="font-size:14.5px;display:block;margin-bottom:10px">كود تفعيل المستخدم</b>
+              <div style="display:flex;gap:8px;align-items:stretch">
+                <input id="newUserCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="GB-••••-••" aria-label="كود تفعيل جديد للمستخدم" style="flex:1;min-width:0;background:var(--soft-bg);border:1px solid var(--soft-brd);border-radius:12px;padding:0 12px;min-height:44px;font-family:'IBM Plex Mono',monospace;direction:ltr;text-align:center;text-transform:uppercase;color:var(--ink);font-size:14px;letter-spacing:.08em" />
+                <button type="button" class="mini-btn" id="btnChangeUserCode" style="flex:none;padding:0 16px">تغيير</button>
+              </div>
+            </div>
+
+            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px;margin-top:14px">
+              <button class="setrow" type="button" id="btnMasterSwitch" role="switch" aria-checked="true">
+                <span class="sic3" style="color:var(--danger)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M18.4 6.6a8.5 8.5 0 1 1-12.8 0"/></svg></span>
+                <div><b>مفتاح الإيقاف العام</b><span id="masterStateText">يعمل عند كل الأجهزة المفعّلة</span></div>
+                <span class="switch on" aria-hidden="true"><i></i></span>
+              </button>
+            </div>
+
+            <h3 class="sec-title">حماية المستودع</h3>
+            <div class="glass" style="padding:4px 16px;border-radius:22px">
+              <div class="v-row done">
+                <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+                <div style="flex:1;min-width:0"><b>سرّ البناء (BUILD_SECRET)</b><span class="sub">محفوظ في GitHub Secrets خارج المستودع — بدونه يتوقف أي بناء فورًا، حتى من نسخة كاملة للمستودع</span></div>
+                <span class="code-pill pill-used">مفعّل</span>
+              </div>
+              <div class="v-row done">
+                <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.6-3.4 3.2-5.2 6.5-5.2 1.2 0 2.3.3 3.2.8"/><path d="m15.5 17.5 2 2 3.5-4"/></svg></span>
+                <div style="flex:1;min-width:0"><b>فحص مالك المستودع</b><span class="sub">يفشل البناء تلقائيًا إذا شُغّل من حساب أو نسخة (Fork) ليست لك</span></div>
+                <span class="code-pill pill-used">مفعّل</span>
+              </div>
+              <div class="v-row done">
+                <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3"/><path d="M16 5l3 3"/></svg></span>
+                <div style="flex:1;min-width:0"><b>مفتاح التوقيع الخاص</b><span class="sub">في GitHub Secrets فقط — لا يوجد داخل المستودع، فلا يستطيع غيرك توقيع تحديثات باسم تطبيقك</span></div>
+                <span class="code-pill pill-used">مفعّل</span>
+              </div>
+              <div class="v-row done">
+                <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 8 21"/><path d="m16 3-2 18"/><path d="M3.5 9h17"/><path d="M3.5 15h17"/></svg></span>
+                <div style="flex:1;min-width:0"><b>أكواد التفعيل مجزّأة (Hash)</b><span class="sub">التطبيق يحمل بصمة الكود فقط — قراءة الكود المصدري أو فكّ الـ APK لا تكشف أي كود صالح</span></div>
+                <span class="code-pill pill-used">مفعّل</span>
+              </div>
+            </div>
+
+            <h3 class="sec-title">الأجهزة التي يعمل عليها التطبيق</h3>
+            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
+              <div id="devicesList"></div>
+            </div>
+
+            <h3 class="sec-title">سجل الأمان</h3>
+            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
+              <div id="secLogList"></div>
+            </div>
+
+            <button class="btn btn-ghost" id="btnStopOthers" type="button" style="margin-top:16px;min-height:50px;font-size:14.5px;color:var(--danger)">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>
+              إيقاف التطبيق على كل الأجهزة الأخرى
+            </button>
+
+            <button class="btn btn-ghost" id="btnLockNow" type="button" style="margin-top:12px;min-height:50px;font-size:14.5px">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+              قفل التطبيق الآن
+            </button>
+          </section>
+        </div>
+
+        <!-- bottom nav -->
+        <nav class="tabbar" id="tabbar" aria-label="التنقل" style="display:none">
+          <button type="button" data-tab="home" class="sel">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22v-8h6v8"/></svg>
+            الرفع
+          </button>
+          <button type="button" data-tab="projects">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+            السجل
+          </button>
+          <button type="button" data-tab="store">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7 5.5 3h13L20 7"/><path d="M4 7h16v3a2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-5 0 2.5 2.5 0 0 1-1-2Z"/><path d="M5.5 12.5V21h13v-8.5"/><path d="M9.5 21v-6h5v6"/></svg>
+            متجري
+          </button>
+          <button type="button" data-tab="build" id="tabBuild">
+            <span class="bdg"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>
+            البناء
+          </button>
+          <button type="button" data-tab="apk">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z"/></svg>
+            تفكيك
+          </button>
+          <button type="button" data-tab="settings">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            الإعدادات
+          </button>
+        </nav>
+
+        <!-- OAuth sheet -->
+        <div class="sheet-veil" id="sheetVeil"></div>
+        <div class="sheet" id="oauthSheet" role="dialog" aria-modal="true" aria-label="تفويض GitHub">
+          <div class="grab" aria-hidden="true"></div>
+          <div class="gh-head">
+            <span class="avatar avatar-photo" aria-hidden="true">Y</span>
+            <div><h3>تفويض من GitHub</h3><p>github.com · OAuth</p></div>
+          </div>
+          <div class="row2" style="margin-top:14px">
+            <button class="btn btn-ghost" id="btnCancelAuth" type="button">إلغاء</button>
+            <button class="btn btn-gold" id="btnAuthorize" type="button">سماح</button>
+          </div>
+        </div>
+
+        <!-- versions sheet -->
+        <div class="sheet" id="versionsSheet" role="dialog" aria-modal="true" aria-label="إصدارات التطبيق">
+          <div class="grab" aria-hidden="true"></div>
+          <div class="gh-head">
+            <span class="avatar" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2e2103" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
+            <div><h3 id="versionsTitle">الإصدارات</h3><p>كل بناء يُحفظ كنسخة</p></div>
+          </div>
+          <div id="versionsList" style="margin-top:8px"></div>
+          <button class="btn btn-ghost" id="btnCloseVersions" type="button" style="margin-top:14px">إغلاق</button>
+        </div>
+
+        <!-- APK file editor sheet -->
+        <div class="sheet" id="apkSheet" role="dialog" aria-modal="true" aria-label="تعديل ملف">
+          <div class="grab" aria-hidden="true"></div>
+          <div class="gh-head">
+            <span class="avatar" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#2e2103" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg></span>
+            <div style="min-width:0"><h3 id="apkEditName" style="font-family:'IBM Plex Mono',monospace;direction:ltr;text-align:left;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:230px">file</h3><p id="apkEditMeta" style="text-align:start"></p></div>
+          </div>
+          <textarea class="editor-area" id="apkEditor" spellcheck="false" aria-label="محتوى الملف"></textarea>
+          <p id="apkBinaryNote" style="display:none;margin:14px 0 0;font-size:13px;line-height:1.9;color:var(--ink-2)">ملف ثنائي — لا يمكن تحرير نصّه، لكن يمكن استبداله بملف آخر.</p>
+          <input type="file" id="apkReplaceInput" hidden aria-label="اختيار ملف بديل" />
+          <div class="row2" style="margin-top:14px">
+            <button class="btn btn-ghost" id="btnReplaceFile" type="button">استبدال الملف</button>
+            <button class="btn btn-gold" id="btnSaveFile" type="button">حفظ التعديل</button>
+          </div>
+          <button class="btn btn-ghost" id="btnCloseApkSheet" type="button" style="margin-top:10px;min-height:46px">إغلاق</button>
+        </div>
+
+        <!-- owner gate sheet: re-enter the owner code before owner settings open -->
+        <div class="sheet" id="ownerGateSheet" role="dialog" aria-modal="true" aria-label="تحقق المالك">
+          <div class="grab" aria-hidden="true"></div>
+          <div class="gh-head">
+            <span class="avatar" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2e2103" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span>
+            <div><h3>تحقق المالك</h3><p>خطوة أمان إضافية</p></div>
+          </div>
+          <p style="margin:14px 0 10px;font-size:13px;line-height:1.9;color:var(--ink-2)">إعدادات المالك محمية — أدخل كود المالك مرة أخرى لفتحها، حتى لو كان التطبيق مفتوحًا على جهازك.</p>
+          <input id="ownerGateInput" class="code-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="GB-••••-••" aria-label="كود المالك" />
+          <div class="activate-err" id="ownerGateErr" role="alert">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
+            <span>هذا ليس كود المالك</span>
+          </div>
+          <div class="row2" style="margin-top:14px">
+            <button class="btn btn-ghost" id="btnGateCancel" type="button">إلغاء</button>
+            <button class="btn btn-gold" id="btnGateOpen" type="button">فتح الإعدادات</button>
+          </div>
+        </div>
+
+        <!-- build-finished notification -->
+        <div class="notif" id="notif" role="button" tabindex="0" aria-label="إشعار: جاهز للتثبيت">
+          <span class="n-ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+          <div style="min-width:0"><b>جاهز للتثبيت</b><span id="notifSub">app.apk</span></div>
+          <span class="n-tag">الآن</span>
+        </div>
+
+        <!-- toast -->
+        <div class="toast" id="toast" role="status">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          <span id="toastText"></span>
+        </div>
+
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+(function(){
+  "use strict";
+  var $ = function(s, c){ return (c||document).querySelector(s); };
+  function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  var $$ = function(s, c){ return Array.prototype.slice.call((c||document).querySelectorAll(s)); };
+
+  /* clock */
+  function tickClock(){
+    var d = new Date(), h = d.getHours(), m = d.getMinutes();
+    $("#clock").textContent = (h<10?"0":"")+h+":"+(m<10?"0":"")+m;
+  }
+  tickClock(); setInterval(tickClock, 30000);
+
+  /* toast */
+  var toastTimer = null;
+  function toast(msg){
+    $("#toastText").textContent = msg;
+    $("#toast").classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ $("#toast").classList.remove("show"); }, 2600);
+  }
+  $$("[data-toast]").forEach(function(el){
+    el.addEventListener("click", function(){ toast(el.getAttribute("data-toast")); });
+  });
+
+  /* ---------- nada click sound (Web Audio engine, no audio files) ---------- */
+  var soundOn = true, audioCtx = null, noiseBuf = null;
+  function ensureAudio(){
+    if(audioCtx){
+      if(audioCtx.state === "suspended") audioCtx.resume();
+      return true;
+    }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return false;
+    try{
+      audioCtx = new AC();
+      /* short white-noise buffer, built once and reused by every click */
+      var len = Math.ceil(audioCtx.sampleRate * 0.05);
+      noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      var d = noiseBuf.getChannelData(0);
+      for(var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      return true;
+    }catch(err){ return false; }
+  }
+  /* one click voice: filtered noise burst + triangle body tone gliding to 0.68x */
+  function clickVoice(o){
+    var t = audioCtx.currentTime;
+    var src = audioCtx.createBufferSource(); src.buffer = noiseBuf;
+    var hp = audioCtx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = o.hp;
+    var bp = audioCtx.createBiquadFilter(); bp.type = "bandpass";
+    bp.frequency.value = o.center + (o.jitter ? (Math.random() * 70 - 35) : 0);
+    bp.Q.value = o.q;
+    var ng = audioCtx.createGain();
+    ng.gain.setValueAtTime(o.nGain, t);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + o.decay);
+    src.connect(hp); hp.connect(bp); bp.connect(ng); ng.connect(audioCtx.destination);
+    src.start(t); src.stop(t + o.noise);
+    var osc = audioCtx.createOscillator(), og = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(o.center, t);
+    osc.frequency.exponentialRampToValueAtTime(o.center * 0.68, t + 0.028);
+    og.gain.setValueAtTime(o.oGain, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + o.oDecay);
+    osc.connect(og); og.connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + o.stop);
+  }
+  function playClick(kind){
+    if(!soundOn || !ensureAudio()) return;
+    if(kind === "go")        /* primary buttons */
+      clickVoice({center:1520, q:0.7, hp:700,  nGain:0.42, noise:0.016, decay:0.05,  oGain:0.2,  oDecay:0.055, stop:0.09});
+    else if(kind === "soft") /* tabs and remove actions */
+      clickVoice({center:2280, q:1.1, hp:1200, nGain:0.26, noise:0.012, decay:0.036, oGain:0.11, oDecay:0.04,  stop:0.07});
+    else                     /* tap — regular buttons */
+      clickVoice({center:1880, q:1.1, hp:1200, nGain:0.34, noise:0.012, decay:0.036, oGain:0.15, oDecay:0.04,  stop:0.07, jitter:true});
+  }
+  /* click sound on every press — tap for regular buttons, go for primary, soft for tabs */
+  document.addEventListener("pointerdown", function(e){
+    var t = e.target && e.target.closest ? e.target.closest("button, [role='button'], .dropzone") : null;
+    if(!t || t.disabled) return;
+    var kind = "tap";
+    if(t.closest(".tabbar") || t.closest(".segmented") || t.id === "fileRemove" || t.id === "btnRemoveIcon") kind = "soft";
+    else if(t.closest(".btn-gold")) kind = "go";
+    playClick(kind);
+  }, true);
+  /* sound on/off switch in settings */
+  var btnSound = $("#btnSound");
+  if(btnSound){
+    btnSound.addEventListener("click", function(){
+      soundOn = !soundOn;
+      var sw = btnSound.querySelector(".switch");
+      if(sw) sw.classList.toggle("on", soundOn);
+      btnSound.setAttribute("aria-checked", soundOn ? "true" : "false");
+      if(soundOn) playClick("tap");
+      toast(soundOn ? "تم تشغيل صوت النقر" : "تم إيقاف صوت النقر");
+    });
+  }
+
+  /* page switching */
+  var connected = false, building = false, built = false;
+  function showPage(id){
+    $$(".page").forEach(function(p){ p.classList.toggle("active", p.id === id); });
+    var tabMap = {"page-home":"home","page-projects":"projects","page-store":"store","page-build":"build","page-done":"build","page-apk":"apk","page-settings":"settings","page-owner":"settings"};
+    $$("#tabbar button").forEach(function(b){ b.classList.toggle("sel", b.getAttribute("data-tab") === tabMap[id]); });
+    var pg = $("#"+id); if(pg) pg.scrollTop = 0;
+  }
+  /* tabs */
+  $$("#tabbar button").forEach(function(b){
+    b.addEventListener("click", function(){
+      var t = b.getAttribute("data-tab");
+      if(t === "home") showPage("page-home");
+      else if(t === "projects") showPage("page-projects");
+      else if(t === "store") showPage("page-store");
+      else if(t === "apk") showPage("page-apk");
+      else if(t === "settings") showPage("page-settings");
+      else if(t === "build"){
+        if(built && !building) showPage("page-done");
+        else showPage("page-build");
+      }
+    });
+  });
+  $("#btnPlus").addEventListener("click", function(){ showPage("page-home"); });
+  $("#btnEmptyBuild").addEventListener("click", function(){ showPage("page-home"); });
+
+  /* ---------- activation lock ---------- */
+  var activated = false;
+  var DEVICE_ID = "GB-DEV-A3F9-7K2";
+  /* Only the salted hash of the owner's code lives in the app — never the code itself.
+     In the real app the code is injected at build time from a GitHub Secret, so a copy
+     of the repository contains no usable code at all. */
+  var OWNER_CODE_HASH = "5b4619904f5e486b";
+  var USER_CODE_HASH = "c5c3f1c106137928";
+  var sessionRole = null;
+  function normCode(v){ return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+  function hashCode(v){
+    var str = "GitBuild::" + normCode(v), seed = 7;
+    var h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+    for(var i = 0; i < str.length; i++){ var ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507); h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909); h1 ^= h1 >>> 16;
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507); h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909); h2 ^= h2 >>> 16;
+    return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+  }
+  var deviceCodes = [
+    { display: "GB-••••-••", hash: OWNER_CODE_HASH, label: "كود المالك", status: "used", masked: true, role: "owner", bound: DEVICE_ID },
+    { display: "GB-••••-••", hash: USER_CODE_HASH, label: "كود المستخدم", status: "free", masked: true, role: "user", bound: null }
+  ];
+  var userCodeEntry = deviceCodes[1];
+  var appEnabled = true;
+  /* a code opens the app only if its hash matches, it is not revoked,
+     and it is not already bound to a different device */
+  function findCode(v){
+    if(!normCode(v)) return null;
+    var h = hashCode(v), found = null;
+    deviceCodes.forEach(function(c){ if(c.hash === h && c.status !== "revoked") found = c; });
+    if(found && found.bound && found.bound !== DEVICE_ID) return null;
+    /* a device the owner switched off stays locked even if the user code is
+       re-entered correctly — only the owner's own code still opens it */
+    if(found && found.role !== "owner" && selfBlocked()) return null;
+    /* while the owner has the app switched off, only the owner's own code opens it */
+    if(found && !appEnabled && found.role !== "owner") return null;
+    return found;
+  }
+  function renderCodes(){
+    var list = $("#codesList");
+    if(!list) return;
+    list.innerHTML = "";
+    deviceCodes.forEach(function(c, idx){
+      var row = document.createElement("div");
+      row.className = "code-row";
+      var pill = c.status === "used" ? '<span class="code-pill pill-used">مستخدَم</span>'
+        : c.status === "revoked" ? '<span class="code-pill pill-revoked">ملغي</span>'
+        : '<span class="code-pill pill-free">غير مستخدم</span>';
+      var actions = "";
+      if(c.status !== "revoked" && !c.masked){
+        actions = '<button type="button" class="code-icon-btn" data-copy-code="' + idx + '" aria-label="نسخ الكود"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>'
+          + '<button type="button" class="code-icon-btn" data-revoke-code="' + idx + '" aria-label="إلغاء الكود" style="color:var(--danger)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg></button>';
+      }
+      row.innerHTML = '<div class="cmeta"><b>' + esc(c.display) + '</b><span>' + esc(c.label) + '</span></div>' + pill + actions;
+      list.appendChild(row);
+    });
+  }
+  renderCodes();
+  function copyText(txt, msg){
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(function(){});
+    toast(msg);
+  }
+  var codesListEl = $("#codesList");
+  if(codesListEl){
+    codesListEl.addEventListener("click", function(e){
+      var cp = e.target.closest ? e.target.closest("[data-copy-code]") : null;
+      var rv = e.target.closest ? e.target.closest("[data-revoke-code]") : null;
+      if(cp){
+        var c1 = deviceCodes[parseInt(cp.getAttribute("data-copy-code"), 10)];
+        if(c1) copyText(c1.display, "تم نسخ كود التفعيل");
+      } else if(rv){
+        var c2 = deviceCodes[parseInt(rv.getAttribute("data-revoke-code"), 10)];
+        if(c2){ c2.status = "revoked"; c2.label = "أُلغي"; renderCodes(); toast("تم إلغاء الكود"); }
+      }
+    });
+  }
+  var btnGen = $("#btnGenCode");
+  if(btnGen){
+    btnGen.addEventListener("click", function(){
+      var chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", a = "", b = "";
+      for(var i = 0; i < 4; i++){ a += chars[Math.floor(Math.random() * chars.length)]; b += chars[Math.floor(Math.random() * chars.length)]; }
+      var code = "GB-" + a + "-" + b;
+      deviceCodes.push({ display: code, hash: hashCode(code), label: "جاهز لجهاز جديد · لم يُستخدم بعد", status: "free", role: "user", bound: null });
+      renderCodes();
+      copyText(code, "تم إنشاء كود جديد ونسخه: " + code);
+    });
+  }
+  /* devices the app runs on — from إعدادات المالك the owner activates or
+     stops the app on each device on its own */
+  var devices = [
+    { id: DEVICE_ID, name: "هذا الجهاز", active: true, self: true, blocked: false },
+    { id: "GB-DEV-C41D-8B6", name: "هاتف سامسونج", active: true, self: false, blocked: false },
+    { id: "GB-DEV-F77E-2A9", name: "هاتف شاومي", active: false, self: false, blocked: true }
+  ];
+  /* once the owner switches a device off it stays locked: its blocked flag
+     survives re-entering any user code — only the owner lifts it */
+  function selfBlocked(){ var d = devices[0]; return !!(d && d.blocked); }
+  function renderDevices(){
+    var list = $("#devicesList");
+    if(!list) return;
+    list.innerHTML = "";
+    devices.forEach(function(d, idx){
+      var row = document.createElement("div");
+      row.className = "device-row";
+      var pill = d.active ? '<span class="code-pill pill-free">مفعّل</span>' : '<span class="code-pill pill-revoked">متوقف</span>';
+      var btn = d.active
+        ? '<button type="button" class="mini-btn dev-btn off" data-device="' + idx + '">إلغاء التفعيل</button>'
+        : '<button type="button" class="mini-btn dev-btn" data-device="' + idx + '">تفعيل</button>';
+      row.innerHTML = '<span class="sic3" style="width:38px;height:38px;border-radius:12px;flex:none;display:grid;place-items:center;background:var(--soft-bg);border:1px solid var(--soft-brd);color:var(--ink-2)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg></span>'
+        + '<div class="cmeta"><b>' + esc(d.name) + '</b><span>' + esc(d.id) + '</span></div>' + pill + btn;
+      list.appendChild(row);
+    });
+  }
+  renderDevices();
+  var devicesListEl = $("#devicesList");
+  if(devicesListEl){
+    devicesListEl.addEventListener("click", function(e){
+      var b = e.target.closest ? e.target.closest("[data-device]") : null;
+      if(!b) return;
+      var d = devices[parseInt(b.getAttribute("data-device"), 10)];
+      if(!d) return;
+      d.active = !d.active;
+      d.blocked = !d.active;
+      renderDevices();
+      addSecEvent(d.active ? "فعّل المالك التطبيق على «" + d.name + "»" : "أوقف المالك التطبيق على «" + d.name + "» — يبقى مقفلًا حتى يعيد تفعيله");
+      if(d.self && !d.active){ toast("تم إيقاف التطبيق على هذا الجهاز"); lockApp(); return; }
+      toast(d.active ? "تم تفعيل التطبيق على الجهاز" : "تم إيقاف التطبيق على الجهاز");
+    });
+  }
+  /* ---------- security log (shown to the owner only) ---------- */
+  var secLog = [];
+  function nowTime(){ var d = new Date(), h = d.getHours(), m = d.getMinutes(); return (h<10?"0":"")+h+":"+(m<10?"0":"")+m; }
+  function renderSecLog(){
+    var list = $("#secLogList");
+    if(!list) return;
+    list.innerHTML = "";
+    secLog.forEach(function(e){
+      var row = document.createElement("div");
+      row.className = "log-row";
+      row.innerHTML = '<span class="lt">' + esc(e.t) + '</span><span class="lx">' + esc(e.x) + '</span>';
+      list.appendChild(row);
+    });
+  }
+  function addSecEvent(x){
+    secLog.unshift({ t: nowTime(), x: x });
+    if(secLog.length > 12) secLog.pop();
+    renderSecLog();
+  }
+  addSecEvent("أوقف المالك التطبيق على «هاتف شاومي» — يبقى مقفلًا حتى يعيد المالك تفعيله بنفسه");
+  addSecEvent("فُعّل التطبيق على هذا الجهاز بكود المالك");
+  renderSecLog();
+
+  /* owner settings sit behind a second gate: the owner code must be re-entered
+     even when the app is already open, so an unlocked phone alone is not enough */
+  function openOwnerGate(){
+    var inp = $("#ownerGateInput");
+    if(inp) inp.value = "";
+    $("#ownerGateErr").classList.remove("show");
+    veil.classList.add("open");
+    $("#ownerGateSheet").classList.add("open");
+  }
+  function closeOwnerGate(){
+    veil.classList.remove("open");
+    $("#ownerGateSheet").classList.remove("open");
+  }
+  function tryOwnerGate(){
+    var inp = $("#ownerGateInput");
+    if(inp && hashCode(inp.value) === OWNER_CODE_HASH){
+      closeOwnerGate();
+      addSecEvent("فتح المالك إعدادات المالك بعد التحقق من الكود");
+      showPage("page-owner");
+    } else {
+      $("#ownerGateErr").classList.add("show");
+      var sh = $("#ownerGateSheet");
+      sh.classList.add("shake");
+      setTimeout(function(){ sh.classList.remove("shake"); }, 450);
+      addSecEvent("محاولة فاشلة لفتح إعدادات المالك — كود غير صحيح");
+    }
+  }
+  var btnOwnerSettings = $("#btnOwnerSettings");
+  if(btnOwnerSettings) btnOwnerSettings.addEventListener("click", openOwnerGate);
+  var btnGateCancel = $("#btnGateCancel");
+  if(btnGateCancel) btnGateCancel.addEventListener("click", closeOwnerGate);
+  var btnGateOpen = $("#btnGateOpen");
+  if(btnGateOpen) btnGateOpen.addEventListener("click", tryOwnerGate);
+  var gateInput = $("#ownerGateInput");
+  if(gateInput){
+    gateInput.addEventListener("input", function(){ $("#ownerGateErr").classList.remove("show"); });
+    gateInput.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); tryOwnerGate(); } });
+  }
+  var btnOwnerBack = $("#btnOwnerBack");
+  if(btnOwnerBack) btnOwnerBack.addEventListener("click", function(){ showPage("page-settings"); });
+  /* owner code shows the owner settings; user code opens the app without them */
+  function applyRole(){
+    var owner = sessionRole === "owner";
+    var os = $("#ownerSettings");
+    if(os) os.hidden = !owner;
+    var pill = $("#activationRolePill");
+    if(pill) pill.textContent = owner ? "مالك" : "مستخدم";
+    var st = $("#activationStatusText");
+    if(st) st.textContent = (owner ? "مفعّل كمالك" : "مفعّل كمستخدم") + " · " + DEVICE_ID;
+  }
+  /* the owner can change the user code at any time — the old one stops working */
+  var btnChangeUser = $("#btnChangeUserCode");
+  if(btnChangeUser) btnChangeUser.addEventListener("click", function(){
+    var inp = $("#newUserCode");
+    var val = inp ? inp.value : "";
+    if(normCode(val).length < 4){ toast("أدخل كودًا جديدًا للمستخدم"); return; }
+    if(hashCode(val) === OWNER_CODE_HASH){ toast("هذا كود المالك — اختر كودًا آخر"); return; }
+    USER_CODE_HASH = hashCode(val);
+    userCodeEntry.hash = USER_CODE_HASH;
+    userCodeEntry.status = "free";
+    userCodeEntry.bound = null;
+    userCodeEntry.label = "كود المستخدم";
+    if(inp) inp.value = "";
+    renderCodes();
+    addSecEvent("غيّر المالك كود تفعيل المستخدم — الكود القديم توقّف عن العمل فورًا");
+    toast("تم تغيير كود المستخدم");
+  });
+  /* master kill switch: stops the app for everyone at once — after that only
+     the owner's own code opens it again, on any device */
+  var masterOn = true;
+  var btnMaster = $("#btnMasterSwitch");
+  if(btnMaster) btnMaster.addEventListener("click", function(){
+    masterOn = !masterOn;
+    appEnabled = masterOn;
+    var sw = btnMaster.querySelector(".switch");
+    if(sw) sw.classList.toggle("on", masterOn);
+    btnMaster.setAttribute("aria-checked", masterOn ? "true" : "false");
+    var mt = $("#masterStateText");
+    if(mt) mt.textContent = masterOn ? "يعمل عند كل الأجهزة المفعّلة" : "موقوف عند الجميع — لا يفتحه إلا كود المالك";
+    addSecEvent(masterOn ? "شغّل المالك التطبيق عند الجميع" : "أوقف المالك التطبيق عند الجميع بمفتاح الإيقاف العام");
+    toast(masterOn ? "التطبيق يعمل عند الجميع" : "تم إيقاف التطبيق عند الجميع");
+  });
+  var btnStopOthers = $("#btnStopOthers");
+  if(btnStopOthers) btnStopOthers.addEventListener("click", function(){
+    var n = 0;
+    devices.forEach(function(d){ if(!d.self && d.active){ d.active = false; d.blocked = true; n++; } });
+    renderDevices();
+    if(n) addSecEvent("أوقف المالك التطبيق على كل الأجهزة الأخرى (" + n + ")");
+    toast(n ? "تم إيقاف التطبيق على كل الأجهزة الأخرى" : "لا توجد أجهزة أخرى مفعّلة");
+  });
+  function lockApp(){
+    activated = false;
+    sessionRole = null;
+    var chip = $("#deviceChip");
+    if(chip){ chip.classList.remove("unlocked"); chip.querySelector("span").innerHTML = '<span class="dot-live" aria-hidden="true"></span> ' + (selfBlocked() ? "هذا الجهاز موقوف من المالك" : "هذا الجهاز غير مفعّل"); }
+    var inp = $("#activationInput"); if(inp) inp.value = "";
+    $("#activateErr").classList.remove("show");
+    $("#tabbar").style.display = "none";
+    showPage("page-activate");
+  }
+  var btnLockNow = $("#btnLockNow");
+  if(btnLockNow) btnLockNow.addEventListener("click", lockApp);
+  var actInput = $("#activationInput");
+  if(actInput){
+    actInput.addEventListener("input", function(){ $("#activateErr").classList.remove("show"); });
+    actInput.addEventListener("keydown", function(e){ if(e.key === "Enter"){ e.preventDefault(); $("#btnActivate").click(); } });
+  }
+  var attempts = 0;
+  /* brute-force guard: 5 wrong codes lock the input for 30 seconds,
+     and every lockout is written to the owner's security log */
+  var lockUntil = 0, lockTimer = null;
+  function showLockMsg(){
+    var s = Math.max(1, Math.ceil((lockUntil - Date.now()) / 1000));
+    $("#activateErrText").textContent = "محاولات خاطئة كثيرة — الإدخال مقفل مؤقتًا، حاول بعد " + s + " ثانية";
+    $("#activateErr").classList.add("show");
+  }
+  function startLockout(){
+    lockUntil = Date.now() + 30000;
+    actInput.disabled = true;
+    $("#btnActivate").disabled = true;
+    addSecEvent("محاولات تفعيل خاطئة متكررة على هذا الجهاز — قُفل الإدخال 30 ثانية");
+    showLockMsg();
+    $("#codeField").classList.add("shake"); setTimeout(function(){ $("#codeField").classList.remove("shake"); }, 450);
+    clearInterval(lockTimer);
+    lockTimer = setInterval(function(){
+      if(Date.now() >= lockUntil){
+        clearInterval(lockTimer);
+        lockUntil = 0; attempts = 0;
+        actInput.disabled = false;
+        $("#btnActivate").disabled = false;
+        $("#activateErr").classList.remove("show");
+      } else showLockMsg();
+    }, 500);
+  }
+  $("#btnActivate").addEventListener("click", function(){
+    var val = actInput.value;
+    if(lockUntil && Date.now() < lockUntil){ showLockMsg(); return; }
+    if(!normCode(val)){
+      $("#activateErrText").textContent = "أدخل كود التفعيل أولًا";
+      $("#activateErr").classList.add("show");
+      $("#codeField").classList.add("shake"); setTimeout(function(){ $("#codeField").classList.remove("shake"); }, 450);
+      return;
+    }
+    var rawEntry = null;
+    deviceCodes.forEach(function(c){ if(c.hash === hashCode(val) && c.status !== "revoked") rawEntry = c; });
+    if(rawEntry && rawEntry.role !== "owner" && selfBlocked()){
+      $("#activateErrText").textContent = "هذا الجهاز موقوف من المالك";
+      $("#activateErr").classList.add("show");
+      $("#codeField").classList.add("shake"); setTimeout(function(){ $("#codeField").classList.remove("shake"); }, 450);
+      return;
+    }
+    if(!findCode(val)){
+      attempts++;
+      if(attempts >= 5){ startLockout(); return; }
+      $("#activateErrText").textContent = attempts >= 3 ? "الكود غير صحيح — تحقق أنك لم تنسخ كودًا ملغيًا أو خاصًا بجهاز آخر" : "الكود غير صحيح — تأكد منه وحاول مرة أخرى";
+      $("#activateErr").classList.add("show");
+      $("#codeField").classList.add("shake"); setTimeout(function(){ $("#codeField").classList.remove("shake"); }, 450);
+      return;
+    }
+    attempts = 0;
+    activated = true;
+    /* bind a freshly used generated code to this device */
+    var matched = findCode(val);
+    sessionRole = matched && matched.role === "owner" ? "owner" : "user";
+    if(matched && matched.status === "free"){ matched.status = "used"; matched.label = "مستخدَم الآن على هذا الجهاز"; matched.bound = DEVICE_ID; }
+    renderCodes();
+    if(devices[0] && !devices[0].blocked){ devices[0].active = true; renderDevices(); }
+    var chip2 = $("#deviceChip");
+    if(chip2){ chip2.classList.add("unlocked"); chip2.querySelector("span").innerHTML = '<span class="dot-live" aria-hidden="true"></span> هذا الجهاز مفعّل'; }
+    addSecEvent(sessionRole === "owner" ? "دخل المالك بكود المالك على هذا الجهاز" : "فُعّل التطبيق على هذا الجهاز بكود المستخدم");
+    applyRole();
+    var btn = this;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin" style="border-color:rgba(46,33,3,.3);border-top-color:#2e2103"></span> جارٍ التحقق من الكود…';
+    setTimeout(function(){
+      btn.disabled = false;
+      btn.innerHTML = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2"/></svg> تفعيل وفتح التطبيق';
+      if(connected){ $("#tabbar").style.display = "grid"; showPage("page-home"); }
+      else showPage("page-connect");
+      toast(sessionRole === "owner" ? "تم التفعيل كمالك" : "تم التفعيل — مرحبًا بك في GitBuild");
+    }, 800);
+  });
+
+  /* ---------- OAuth ---------- */
+  var veil = $("#sheetVeil"), sheet = $("#oauthSheet");
+  function openSheet(){ veil.classList.add("open"); sheet.classList.add("open"); }
+  function closeSheet(){ veil.classList.remove("open"); sheet.classList.remove("open"); }
+  $("#btnConnect").addEventListener("click", openSheet);
+  veil.addEventListener("click", closeSheet);
+  $("#btnCancelAuth").addEventListener("click", closeSheet);
+  $("#btnAuthorize").addEventListener("click", function(){
+    var btn = this;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin" style="border-color:rgba(46,33,3,.3);border-top-color:#2e2103"></span> جارٍ الربط…';
+    setTimeout(function(){
+      closeSheet();
+      connected = true;
+      $("#tabbar").style.display = "grid";
+      var restored = 0;
+      if(typeof cloudLibrary !== "undefined" && cloudLibrary.length && !library.length){
+        library = JSON.parse(JSON.stringify(cloudLibrary));
+        restored = cloudLibrary.length;
+        renderLibrary();
+      }
+      showPage(restored ? "page-projects" : "page-home");
+      toast(restored ? "تم ربط الحساب واستعادة " + restored + (restored === 1 ? " مشروع محفوظ" : " مشاريع محفوظة") + " من GitHub" : "تم ربط حساب GitHub بنجاح");
+      btn.disabled = false;
+      btn.textContent = "سماح";
+    }, 1100);
+  });
+  $("#btnDisconnect").addEventListener("click", function(){
+    connected = false; built = false; building = false;
+    library = [];
+    renderLibrary();
+    $("#buildContent").style.display = "none";
+    $("#buildEmpty").style.display = "";
+    $("#buildStateChip").textContent = "لا يوجد بناء";
+    $("#buildRepoName").textContent = "—";
+    $("#widgetRepo").textContent = "—";
+    $("#widgetStatus").textContent = "لا يوجد بناء";
+    $("#dlNote").classList.remove("show");
+    $("#tabbar").style.display = "none";
+    $("#tabBuild").classList.remove("live");
+    showPage("page-connect");
+    toast((typeof cloudLibrary !== "undefined" && cloudLibrary.length) ? "تم فصل الحساب — مشاريعك وتطبيقاتك محفوظة في GitHub" : "تم فصل الحساب");
+  });
+
+  /* ---------- file picking ---------- */
+  var file = null; /* {name, sizeMB} */
+  var input = $("#fileInput"), chip = $("#fileChip"), dz = $("#dropzone");
+  function fmtSize(bytes){
+    if(bytes >= 1048576) return (bytes/1048576).toFixed(1) + " MB";
+    if(bytes >= 1024) return Math.round(bytes/1024) + " KB";
+    return bytes + " B";
+  }
+  function setFile(name, sizeLabel, approxMB){
+    file = { name: name, sizeLabel: sizeLabel, approxMB: approxMB };
+    $("#fileName").textContent = name;
+    $("#fileMeta").textContent = sizeLabel + " · جاهز للرفع";
+    chip.classList.add("show");
+    dz.style.display = "none";
+    $("#btnDemoFile").style.display = "none";
+    validate();
+  }
+  function clearFile(){
+    file = null; input.value = "";
+    chip.classList.remove("show");
+    dz.style.display = "";
+    $("#btnDemoFile").style.display = "";
+    validate();
+  }
+  dz.addEventListener("click", function(e){ if(e.target !== input) input.click(); });
+  input.addEventListener("change", function(){
+    if(input.files && input.files[0]){
+      var f = input.files[0];
+      setFile(f.name, fmtSize(f.size), Math.max(1.8, f.size/1048576 * 0.42));
+    }
+  });
+  ["dragenter","dragover"].forEach(function(ev){ dz.addEventListener(ev, function(e){ e.preventDefault(); dz.classList.add("drag"); }); });
+  ["dragleave","drop"].forEach(function(ev){ dz.addEventListener(ev, function(e){ e.preventDefault(); dz.classList.remove("drag"); }); });
+  dz.addEventListener("drop", function(e){
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if(f) setFile(f.name, fmtSize(f.size), Math.max(1.8, f.size/1048576 * 0.42));
+  });
+  $("#fileRemove").addEventListener("click", clearFile);
+  $("#btnDemoFile").addEventListener("click", function(){
+    setFile("my-android-app.zip", "18.4 MB", 7.6);
+    toast("تم اختيار الملف التجريبي");
+  });
+
+  /* ---------- repo name ---------- */
+  var repoInput = $("#repoName");
+  var library = []; /* {repo, sizeMB, versions:[{v, when}]} — filled only by real builds in this session */
+  var cloudLibrary = []; /* نسخة GitHub من المشاريع والتطبيقات — تبقى محفوظة في الحساب حتى لو حُذف التطبيق أو فُصل الحساب من هذا الجهاز */
+  var autoSaveOn = true;
+  var lastSyncText = "—";
+  function isTaken(v){ return library.some(function(p){ return p.repo === v; }); }
+  var RS_CHECK = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+  var RS_X = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  function slugify(v){ return v.trim().toLowerCase().replace(/\s+/g,"-").replace(/[^a-z0-9._-]/g,""); }
+  function repoState(){
+    var v = slugify(repoInput.value);
+    if(v.length < 2) return "empty";
+    if(isTaken(v)) return "taken";
+    return "ok";
+  }
+  function onRepoInput(){
+    var st = $("#repoStatus"), state = repoState();
+    if(state === "ok"){
+      st.hidden = false;
+      st.className = "repo-status ok";
+      $("#repoStatusIcon").innerHTML = RS_CHECK;
+      $("#repoStatusText").textContent = "اسم المستودع متاح";
+    } else if(state === "taken"){
+      st.hidden = false;
+      st.className = "repo-status bad";
+      $("#repoStatusIcon").innerHTML = RS_X;
+      $("#repoStatusText").textContent = "هذا الاسم مستخدم من قبل";
+    } else {
+      st.hidden = true;
+    }
+    validate();
+  }
+  repoInput.addEventListener("input", onRepoInput);
+
+  /* ---------- visibility ---------- */
+  var visibility = "public";
+  var seg = $("#visibilitySeg");
+  $$("#visibilitySeg button").forEach(function(b){
+    b.addEventListener("click", function(){
+      visibility = b.getAttribute("data-vis");
+      $$("#visibilitySeg button").forEach(function(x){
+        var sel = x === b;
+        x.classList.toggle("sel", sel);
+        x.setAttribute("aria-pressed", sel ? "true" : "false");
+      });
+      seg.classList.toggle("private", visibility === "private");
+    });
+  });
+
+  function validate(){
+    $("#btnUpload").disabled = !(file && repoState() === "ok");
+  }
+
+  /* ---------- build simulation ---------- */
+  var term = $("#terminal");
+  function log(html){
+    var d = document.createElement("div");
+    d.className = "l"; d.innerHTML = html;
+    term.appendChild(d);
+    term.scrollTop = term.scrollHeight;
+  }
+  function setRing(pct, title){
+    $("#ringFg").style.strokeDashoffset = (257.6 * (1 - pct/100)).toFixed(1);
+    $("#ringPct").textContent = Math.round(pct) + "%";
+    if(title) $("#ringTitle").textContent = title;
+    var remain = Math.max(0, Math.round(161 * (1 - pct/100)));
+    $("#etaLabel").textContent = pct >= 100 ? "اكتمل في دقيقتين و41 ثانية" : "تبقّى نحو " + Math.floor(remain/60) + " د و" + (remain%60) + " ث";
+  }
+  var CHECK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+  var SPIN = '<span class="spin"></span>';
+  var NUMS = ["1","2","3","4","5"];
+
+  function stepEl(i){ return $('.step[data-step="'+i+'"]'); }
+  var XICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  function setStep(i, state, text, barPct){
+    var el = stepEl(i); if(!el) return;
+    el.classList.toggle("active", state === "active");
+    el.classList.toggle("done", state === "done");
+    el.classList.toggle("failed", state === "failed");
+    el.querySelector(".sic2").innerHTML = state === "done" ? CHECK : (state === "active" ? SPIN : (state === "failed" ? XICON : NUMS[i]));
+    if(text) el.querySelector(".stxt").textContent = text;
+    if(barPct != null) el.querySelector(".bar i").style.width = barPct + "%";
+  }
+  function animateBar(i, dur, done){
+    var el = stepEl(i), bar = el.querySelector(".bar i");
+    var steps = Math.max(6, Math.round(dur/120)), n = 0;
+    (function tick(){
+      n++;
+      bar.style.width = Math.min(100, Math.round(n/steps*100)) + "%";
+      if(n < steps) setTimeout(tick, 120);
+      else if(done) done();
+    })();
+  }
+  function resetBuild(){
+    $$(".step").forEach(function(el, i){ setStep(i, "wait", "جارٍ الانتظار…", 0); el.classList.remove("active","done","failed"); });
+    $$("#jobsList li").forEach(function(li){
+      li.className = ""; li.querySelector(".st").innerHTML = ""; li.querySelector(".tm").textContent = "";
+    });
+    term.querySelectorAll("div.l").forEach(function(n){ n.remove(); });
+    $("#fixCard").classList.remove("show");
+    $("#fixTitle").textContent = "الإصلاح التلقائي";
+    $("#fixSpin").style.display = "";
+    setRing(0, "جارٍ تجهيز البناء…");
+    var vc = $("#verifyCard");
+    if(vc){
+      $("#verifyRow").classList.remove("done");
+      $("#verifyIcon").innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/></svg>';
+      $("#verifyText").textContent = "ينتظر بدء البناء…";
+      $("#verifyPill").hidden = true;
+    }
+    $("#buildStateChip").textContent = "يُبنى الآن…";
+    $("#buildStateChip").style.color = "var(--gold-txt)";
+  }
+
+  /* server-side secret gate: the Actions workflow checks BUILD_SECRET before building */
+  function runServerVerify(){
+    var txt = $("#verifyText"), ic = $("#verifyIcon"), pill = $("#verifyPill"), row = $("#verifyRow");
+    if(!txt || !ic) return;
+    ic.innerHTML = SPIN;
+    txt.textContent = "تتحقق خطوات البناء من سرّ البناء ومن مالك المستودع…";
+    log('<span class="d">$</span> verify-build-secret <span class="d">· checking GitHub Secrets…</span>');
+    setTimeout(function(){
+      row.classList.add("done");
+      ic.innerHTML = CHECK;
+      if(pill) pill.hidden = false;
+      txt.textContent = "وُجد السرّ في GitHub Secrets والمستودع للمالك — سُمح للبناء بالمتابعة";
+      log('<span class="g">✓</span> BUILD_SECRET verified <span class="d">· build allowed (بدونه يتوقف البناء فورًا)</span>');
+      log('<span class="g">✓</span> repository owner verified <span class="d">· f0uri — أي نسخة fork تُرفض فورًا</span>');
+    }, 1300);
+  }
+
+  function runJob(i, dur, cb){
+    var li = $('#jobsList li[data-job="'+i+'"]');
+    li.className = "run";
+    li.querySelector(".st").innerHTML = SPIN;
+    setTimeout(function(){
+      li.className = "ok";
+      li.querySelector(".st").innerHTML = CHECK;
+      li.querySelector(".tm").textContent = (dur/1000).toFixed(1) + "s";
+      cb && cb();
+    }, dur);
+  }
+
+  $("#btnUpload").addEventListener("click", function(){
+    if(!file){ dz.classList.add("shake"); setTimeout(function(){ dz.classList.remove("shake"); }, 450); return; }
+    var name = slugify(repoInput.value);
+    if(repoState() !== "ok"){ $("#repoField").classList.add("shake"); setTimeout(function(){ $("#repoField").classList.remove("shake"); }, 450); repoInput.focus(); return; }
+
+    building = true;
+    $("#tabBuild").classList.add("live");
+    $("#buildRepoName").textContent = name;
+    $("#buildEmpty").style.display = "none";
+    $("#buildContent").style.display = "";
+    $("#widgetRepo").textContent = name;
+    $("#widgetStatus").textContent = "يُبنى الآن…";
+    resetBuild();
+    showPage("page-build");
+
+    var repoUrl = "github.com/f0uri/" + name;
+    log('<span class="d">$</span> unzip ' + esc(file.name) + ' <span class="d">→ ./project</span>');
+    setStep(0, "active", "يُرفع الملف ويُفكّ ضغطه…");
+    setRing(4, "رفع الملف وفكّ الضغط…");
+    animateBar(0, 1500, function(){
+      setStep(0, "done", file.sizeLabel + " · فُكّ بنجاح");
+      setRing(18);
+      log('<span class="g">✓</span> extracted 100% <span class="d">(0 errors)</span>');
+
+      setStep(1, "active", visibility === "private" ? "مستودع خاص…" : "مستودع عام…");
+      setRing(24, "إنشاء المستودع على GitHub…");
+      log('<span class="d">$</span> POST /user/repos <span class="b">' + name + '</span>');
+      animateBar(1, 1100, function(){
+        setStep(1, "done", repoUrl);
+        setRing(34);
+        log('<span class="g">✓</span> repository created → <span class="b">https://' + repoUrl + '</span>');
+
+        setStep(2, "active", "تُدفع الملفات…");
+        setRing(40, "دفع الملفات والـ workflow…");
+        log('<span class="d">$</span> git push origin main');
+        animateBar(2, 1200, function(){
+          setStep(2, "done", "دُفعت الملفات وأُضيف ملف البناء");
+          setRing(48);
+          log('<span class="g">✓</span> pushed 128 files · <span class="y">.github/workflows/build.yml</span> added');
+          log('<span class="y">workflow:</span> secret gate (BUILD_SECRET) + R8 obfuscation <span class="d">enabled</span>');
+
+          setStep(3, "active", "GitHub Actions يعمل…");
+          setRing(52, "بناء التطبيق في GitHub Actions…");
+          log('<span class="d">$</span> workflow_dispatch <span class="b">Build APK #1</span>');
+          runServerVerify();
+          var weights = [6, 9, 6, 17, 6];
+          function ringAfter(j){ var acc = 52; for(var k=0;k<=j;k++) acc += weights[k]; setRing(Math.min(94, acc)); }
+          function finishSteps(){
+            setStep(3, "done", "انتهى GitHub Actions بنجاح");
+            setRing(96);
+            log('<span class="g">✓</span> build succeeded · artifact ready');
+            setStep(4, "active", "يُحمَّل الـ APK تلقائيًا…");
+            setRing(97, "تجهيز الـ APK للتثبيت…");
+            animateBar(4, 900, function(){
+              setStep(4, "done", "app-release.apk جاهز");
+              setRing(100, "اكتمل البناء");
+              log('<span class="g">✓</span> app-release.apk <span class="d">(' + file.approxMB.toFixed(1) + ' MB)</span> ready to install');
+              finishBuild(name);
+            });
+          }
+          runJob(0, 700, function(){ ringAfter(0);
+            runJob(1, 1300, function(){ ringAfter(1);
+              runJob(2, 800, function(){ ringAfter(2);
+                /* محاولة البناء الأولى تفشل → يتدخل الإصلاح التلقائي */
+                var li = $('#jobsList li[data-job="3"]');
+                li.className = "run"; li.querySelector(".st").innerHTML = SPIN;
+                setTimeout(function(){
+                  li.className = "fail";
+                  li.querySelector(".st").innerHTML = XICON;
+                  li.querySelector(".tm").textContent = "failed";
+                  setStep(3, "failed", "فشل البناء — خطأ في إعدادات Gradle");
+                  $("#buildStateChip").textContent = "فشل · إصلاح تلقائي";
+                  log('<span class="r">✗ FAILURE: Build failed with an exception.</span>');
+                  log('<span class="r">error:</span> compileSdk 33 · Android SDK Platform 33 not found');
+                  $("#fixCard").classList.add("show");
+                  $("#fixText").innerHTML = 'الخطأ: <b>compileSdk 33</b> غير مثبّت في بيئة البناء. الإصلاح: تحديثه إلى <b>compileSdk 34</b> ثم إعادة البناء تلقائيًا.';
+                  setTimeout(function(){
+                    log('<span class="y">auto-fix:</span> compileSdk 33 → 34 · restarting build…');
+                    $("#fixTitle").textContent = "تم الإصلاح — يُعاد البناء الآن";
+                    $("#fixSpin").style.display = "none";
+                    setStep(3, "active", "يُعاد البناء بعد الإصلاح…");
+                    $("#buildStateChip").textContent = "يُبنى الآن…";
+                    runJob(3, 2200, function(){ ringAfter(3);
+                      log('<span class="g">✓</span> R8 obfuscation applied <span class="d">· minifyEnabled + shrinkResources</span>');
+                      runJob(4, 700, function(){ ringAfter(4); finishSteps(); });
+                    });
+                  }, 2000);
+                }, 1500);
+              });
+            });
+          });
+        });
+      });
+    });
+  });
+
+  function finishBuild(name){
+    building = false; built = true;
+    $("#buildStateChip").textContent = "ناجح";
+    $("#buildStateChip").style.color = "var(--gold-txt)";
+    var proj = null;
+    library.forEach(function(p){ if(p.repo === name) proj = p; });
+    if(!proj){ proj = { repo: name, sizeMB: file.approxMB, versions: [] }; library.push(proj); }
+    proj.sizeMB = file.approxMB;
+    proj.versions.unshift({ v: "1.0." + proj.versions.length, when: "الآن" });
+    renderLibrary();
+    syncToCloud();
+    applyDoneIcon();
+    $("#doneAppName").textContent = name;
+    $("#metaSize").textContent = file.approxMB.toFixed(1) + " MB";
+    $("#metaVis").textContent = visibility === "private" ? "خاص" : "عام";
+    $("#dlNote").classList.add("show");
+    $("#widgetRepo").textContent = name;
+    $("#widgetStatus").textContent = "ناجح · الآن";
+    window.__repoName = name;
+    setTimeout(function(){
+      showPage("page-done");
+      showNotif(name + " · app-release.apk · " + file.approxMB.toFixed(1) + " MB");
+    }, 650);
+  }
+
+  /* ---------- library: history, store, versions ---------- */
+  var APP_ICON = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>';
+  var LINK_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>';
+  function renderLibrary(){
+    $("#projectsEmpty").style.display = library.length ? "none" : "";
+    $("#storeEmpty").style.display = library.length ? "none" : "";
+    var pl = $("#projectsList"), sl = $("#storeList");
+    pl.innerHTML = ""; sl.innerHTML = "";
+    library.forEach(function(p){
+      var latest = p.versions[0];
+      var picInner = userIconData ? '<img src="' + userIconData + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block" />' : APP_ICON;
+      var head = '<div style="display:flex;gap:13px;align-items:center">'
+        + '<span class="pic" style="background:linear-gradient(140deg,#F0CD78,#C9962E);overflow:hidden">' + picInner + '</span>'
+        + '<div style="min-width:0"><b>' + p.repo + '</b><span>الإصدار ' + latest.v + ' · ' + latest.when + ' · APK ‏' + p.sizeMB.toFixed(1) + 'MB</span></div>'
+        + '<span class="st2 st-ok">ناجح</span></div>';
+      var card = document.createElement("div");
+      card.className = "glass proj"; card.style.display = "block";
+      card.innerHTML = head + '<div class="card-actions">'
+        + '<button type="button" class="mini-btn neutral" data-versions="' + p.repo + '">الإصدارات (' + p.versions.length + ')</button>'
+        + '<button type="button" class="mini-btn" data-reinstall="' + p.repo + '">إعادة التثبيت</button></div>';
+      pl.appendChild(card);
+      var scard = document.createElement("div");
+      scard.className = "glass proj"; scard.style.display = "block";
+      scard.innerHTML = head.replace('ناجح', 'منشور') + '<div class="card-actions">'
+        + '<button type="button" class="mini-btn" data-share="' + p.repo + '">' + LINK_ICON + ' نسخ رابط المشاركة</button></div>';
+      sl.appendChild(scard);
+    });
+    updateBackupUI();
+  }
+  /* ---------- حفظ المشاريع والتطبيقات في GitHub — تبقى حتى لو حُذف التطبيق ---------- */
+  function deepCopyLibrary(src){ return JSON.parse(JSON.stringify(src)); }
+  function syncToCloud(){
+    if(!autoSaveOn){ updateBackupUI(); return; }
+    cloudLibrary = deepCopyLibrary(library);
+    if(cloudLibrary.length) lastSyncText = "اليوم · " + nowTime();
+    updateBackupUI();
+  }
+  function updateBackupUI(){
+    var countEl = $("#backupCountText");
+    if(countEl) countEl.textContent = cloudLibrary.length
+      ? cloudLibrary.length + (cloudLibrary.length === 1 ? " مشروع محفوظ" : " مشاريع محفوظة") + " في حساب f0uri على GitHub"
+      : "لا توجد مشاريع محفوظة بعد — أول بناء سيُحفظ تلقائيًا";
+    var syncEl = $("#backupSyncText");
+    if(syncEl) syncEl.textContent = lastSyncText;
+    var pill = $("#backupPill");
+    if(pill){
+      pill.textContent = autoSaveOn ? "مفعّل" : "متوقف";
+      pill.className = "code-pill " + (autoSaveOn ? "pill-free" : "pill-revoked");
+    }
+    var bannerCount = $("#projectsBackupCount");
+    if(bannerCount) bannerCount.textContent = cloudLibrary.length ? " · " + cloudLibrary.length + (cloudLibrary.length === 1 ? " محفوظ الآن" : " محفوظة الآن") : "";
+    var emptyRestore = $("#btnRestoreEmpty");
+    if(emptyRestore) emptyRestore.style.display = (!library.length && cloudLibrary.length) ? "" : "none";
+  }
+  function restoreFromCloud(goToProjects){
+    if(!cloudLibrary.length){ toast("لا توجد مشاريع محفوظة في حسابك بعد"); return; }
+    var already = library.length === cloudLibrary.length;
+    library = deepCopyLibrary(cloudLibrary);
+    renderLibrary();
+    toast(already ? "مشاريعك محدّثة — كلها محفوظة في GitHub" : "تمت استعادة " + cloudLibrary.length + (cloudLibrary.length === 1 ? " مشروع وتطبيق" : " مشاريع وتطبيقات") + " من حساب GitHub");
+    if(goToProjects) showPage("page-projects");
+  }
+  var btnAutoSaveEl = $("#btnAutoSave");
+  if(btnAutoSaveEl) btnAutoSaveEl.addEventListener("click", function(){
+    autoSaveOn = !autoSaveOn;
+    var sw = btnAutoSaveEl.querySelector(".switch");
+    if(sw) sw.classList.toggle("on", autoSaveOn);
+    btnAutoSaveEl.setAttribute("aria-checked", autoSaveOn ? "true" : "false");
+    if(autoSaveOn){ syncToCloud(); toast("الحفظ التلقائي مفعّل — مشاريعك تُحفظ في GitHub"); }
+    else { updateBackupUI(); toast("تم إيقاف الحفظ التلقائي"); }
+  });
+  var btnRestoreProjectsEl = $("#btnRestoreProjects");
+  if(btnRestoreProjectsEl) btnRestoreProjectsEl.addEventListener("click", function(){ restoreFromCloud(true); });
+  var btnRestoreEmptyEl = $("#btnRestoreEmpty");
+  if(btnRestoreEmptyEl) btnRestoreEmptyEl.addEventListener("click", function(){ restoreFromCloud(false); });
+  updateBackupUI();
+  document.addEventListener("click", function(e){
+    var t = e.target && e.target.closest ? e.target.closest("[data-share],[data-versions],[data-reinstall],[data-rollback]") : null;
+    if(!t) return;
+    if(t.hasAttribute("data-share")){
+      var link = "https://github.com/f0uri/" + t.getAttribute("data-share") + "/releases";
+      if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(link).catch(function(){}); }
+      toast("تم نسخ رابط التطبيق — أرسله إلى أصدقائك");
+    } else if(t.hasAttribute("data-reinstall")){
+      toast("تُعاد تثبيت " + t.getAttribute("data-reinstall") + " من النسخة المحفوظة");
+    } else if(t.hasAttribute("data-versions")){
+      openVersions(t.getAttribute("data-versions"));
+    } else if(t.hasAttribute("data-rollback")){
+      toast("تمت استعادة الإصدار v" + t.getAttribute("data-rollback"));
+      closeVersions();
+    }
+  });
+
+  /* versions sheet */
+  function openVersions(repo){
+    var proj = null;
+    library.forEach(function(p){ if(p.repo === repo) proj = p; });
+    if(!proj) return;
+    $("#versionsTitle").textContent = "إصدارات " + repo;
+    var list = $("#versionsList"); list.innerHTML = "";
+    proj.versions.forEach(function(ver, idx){
+      var row = document.createElement("div");
+      row.className = "ver-row";
+      row.innerHTML = '<div style="flex:1;min-width:0"><b>v' + ver.v + '</b><span>' + ver.when + ' · ' + proj.sizeMB.toFixed(1) + ' MB · موقّع بمفتاحك</span></div>'
+        + (idx === 0 ? '<span class="cur">الحالية</span>' : '<button type="button" class="mini-btn" data-rollback="' + ver.v + '">استعادة</button>');
+      list.appendChild(row);
+    });
+    veil.classList.add("open"); $("#versionsSheet").classList.add("open");
+  }
+  function closeVersions(){ veil.classList.remove("open"); $("#versionsSheet").classList.remove("open"); $("#apkSheet").classList.remove("open"); $("#ownerGateSheet").classList.remove("open"); }
+  $("#btnCloseVersions").addEventListener("click", closeVersions);
+  veil.addEventListener("click", closeVersions);
+
+  /* build-finished notification */
+  var notifTimer = null;
+  function showNotif(sub){
+    $("#notifSub").textContent = sub;
+    $("#notif").classList.add("show");
+    clearTimeout(notifTimer);
+    notifTimer = setTimeout(function(){ $("#notif").classList.remove("show"); }, 6000);
+  }
+  $("#notif").addEventListener("click", function(){
+    $("#notif").classList.remove("show");
+    if(built) showPage("page-done");
+  });
+
+  /* pull-to-refresh on build history */
+  (function(){
+    var page = $("#page-projects"), ptr = $("#ptr"), startY = null, pulling = false;
+    page.addEventListener("pointerdown", function(e){ if(page.scrollTop <= 0) startY = e.clientY; });
+    page.addEventListener("pointermove", function(e){
+      if(startY === null) return;
+      if(e.clientY - startY > 64 && page.scrollTop <= 0){ pulling = true; ptr.classList.add("show"); }
+    });
+    function endPull(){
+      if(pulling) setTimeout(function(){ ptr.classList.remove("show"); toast("تم تحديث سجل البناءات"); }, 850);
+      startY = null; pulling = false;
+    }
+    page.addEventListener("pointerup", endPull);
+    page.addEventListener("pointercancel", endPull);
+  })();
+
+  /* profile photo change */
+  $("#btnAvatarPlus").addEventListener("click", function(e){ e.stopPropagation(); $("#avatarInput").click(); });
+  $("#avatarInput").addEventListener("change", function(){
+    var f = this.files && this.files[0];
+    if(!f) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+      $$(".avatar-photo").forEach(function(av){
+        av.textContent = "";
+        av.style.backgroundImage = "url(" + reader.result + ")";
+        av.style.backgroundSize = "cover";
+        av.style.backgroundPosition = "center";
+      });
+      toast("تم تحديث صورتك الشخصية في حسابك");
+    };
+    reader.readAsDataURL(f);
+  });
+
+  /* ---------- app icon picker (icon of the app being built) ---------- */
+  var userIconData = null;
+  var DONE_ICON_DEFAULT = '<svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>';
+  var PREVIEW_ICON_DEFAULT = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>';
+  function applyDoneIcon(){
+    var dic = $("#doneAppIcon");
+    if(!dic) return;
+    if(userIconData){
+      dic.style.backgroundImage = "url(" + userIconData + ")";
+      dic.style.backgroundSize = "cover";
+      dic.style.backgroundPosition = "center";
+      dic.innerHTML = "";
+    } else {
+      dic.style.backgroundImage = "";
+      dic.innerHTML = DONE_ICON_DEFAULT;
+    }
+  }
+  function openIconPicker(){ $("#iconInput").click(); }
+  $("#btnPickIcon").addEventListener("click", openIconPicker);
+  $("#iconPreview").addEventListener("click", openIconPicker);
+  $("#iconInput").addEventListener("change", function(){
+    var f = this.files && this.files[0];
+    this.value = "";
+    if(!f) return;
+    var reader = new FileReader();
+    reader.onload = function(){
+      userIconData = reader.result;
+      var prev = $("#iconPreview");
+      prev.style.backgroundImage = "url(" + userIconData + ")";
+      prev.innerHTML = "";
+      $("#iconName").textContent = f.name;
+      $("#iconMeta").textContent = "ستُستخدم هذه الصورة أيقونةً لتطبيقك";
+      $("#btnPickIcon").textContent = "تغيير الأيقونة";
+      $("#btnRemoveIcon").classList.add("show");
+      applyDoneIcon();
+      toast("تمت إضافة أيقونة التطبيق");
+    };
+    reader.readAsDataURL(f);
+  });
+  $("#btnRemoveIcon").addEventListener("click", function(){
+    userIconData = null;
+    var prev = $("#iconPreview");
+    prev.style.backgroundImage = "";
+    prev.innerHTML = PREVIEW_ICON_DEFAULT;
+    $("#iconName").textContent = "الأيقونة الافتراضية";
+    $("#iconMeta").textContent = "اختر صورة مربعة لتكون أيقونة تطبيقك";
+    $("#btnPickIcon").textContent = "إضافة أيقونة";
+    $("#btnRemoveIcon").classList.remove("show");
+    applyDoneIcon();
+    toast("تمت إزالة الأيقونة المختارة");
+  });
+
+  /* ---------- APK decompile / edit / rebuild (separate page) ---------- */
+  var apk = null; /* {name, buffer, demo, files:[{path,size,text,entry}], edits:{}, replacements:{}, errors:{}} */
+  var apkCurrent = null, apkErrorTarget = null;
+  var TEXT_EXT = /\.(xml|json|txt|smali|properties|html?|js|css|ya?ml|cfg|ini|md|mf)$/i;
+  function isTextPath(p){ return TEXT_EXT.test(p); }
+  function extLabel(p){ var m = /\.([A-Za-z0-9]+)$/.exec(p); return m ? m[1].toUpperCase().slice(0,4) : "FILE"; }
+  function fmtBytes(n){
+    if(!n && n !== 0) return "—";
+    if(n >= 1048576) return (n/1048576).toFixed(1) + " MB";
+    if(n >= 1024) return Math.round(n/1024) + " KB";
+    return n + " B";
+  }
+  var DEMO_APK = [
+    { path: "AndroidManifest.xml", text: '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n    package="com.example.myapp">\n\n    <application\n        android:label="تطبيقي"\n        android:theme="@style/AppTheme">\n        <activity android:name=".MainActivity"\n            android:exported="true">\n            <intent-filter>\n                <action android:name="android.intent.action.MAIN" />\n            </intent-filter>\n        </activity>\n    </application>\n</manifest>' },
+    { path: "res/values/strings.xml", text: '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">تطبيقي</string>\n    <string name="welcome">مرحبًا بك في التطبيق</string>\n    <string name="version_label">الإصدار 1.0</string>\n</resources>' },
+    { path: "assets/config.json", text: '{\n  "api_url": "https://api.example.com",\n  "debug": false,\n  "max_items": 20\n}' },
+    { path: "classes.dex", text: null, size: 2841130 },
+    { path: "lib/arm64-v8a/libapp.so", text: null, size: 5127880 },
+    { path: "META-INF/MANIFEST.MF", text: "Manifest-Version: 1.0\nCreated-By: GitBuild\n" }
+  ];
+  function setApkWorkspace(name, files, demo, buffer){
+    apk = { name: name, files: files, demo: !!demo, buffer: buffer || null, edits: {}, replacements: {}, errors: {} };
+    $("#apkName").textContent = name;
+    $("#apkCount").textContent = files.length + " ملف";
+    $("#apkDrop").style.display = "none";
+    $("#btnDemoApk").style.display = "none";
+    $("#apkWorkspace").style.display = "";
+    $("#apkError").classList.remove("show");
+    renderApkFiles();
+    toast("تم فكّ الـ APK — " + files.length + " ملف");
+  }
+  function renderApkFiles(){
+    var wrap = $("#apkFiles"); wrap.innerHTML = "";
+    apk.files.forEach(function(f){
+      var row = document.createElement("button");
+      row.type = "button";
+      row.className = "glass-soft apkfile";
+      var tag = "";
+      if(apk.errors[f.path]) tag = '<span class="tag tag-err">خطأ · سطر ' + apk.errors[f.path].line + '</span>';
+      else if(apk.replacements[f.path]) tag = '<span class="tag tag-edit">مُستبدل</span>';
+      else if(apk.edits[f.path] != null) tag = '<span class="tag tag-edit">مُعدّل</span>';
+      row.innerHTML = '<span class="fic2">' + esc(extLabel(f.path)) + '</span>'
+        + '<div style="min-width:0"><b>' + esc(f.path) + '</b><span>' + fmtBytes(f.size) + (isTextPath(f.path) ? ' · نصي قابل للتعديل' : ' · ثنائي') + '</span></div>' + tag;
+      row.addEventListener("click", function(){ openApkFile(f); });
+      wrap.appendChild(row);
+    });
+  }
+  function openApkFile(f, focusLine){
+    apkCurrent = f;
+    $("#apkEditName").textContent = f.path;
+    $("#apkEditMeta").textContent = fmtBytes(f.size) + (isTextPath(f.path) ? " · ملف نصي" : " · ملف ثنائي");
+    var ta = $("#apkEditor"), note = $("#apkBinaryNote"), save = $("#btnSaveFile");
+    if(isTextPath(f.path)){
+      ta.style.display = ""; note.style.display = "none"; save.style.display = "";
+      var content = apk.edits[f.path] != null ? apk.edits[f.path] : (f.text != null ? f.text : "");
+      if(f.entry && apk.edits[f.path] == null){
+        ta.value = "جارٍ التحميل…";
+        f.entry.async("string").then(function(s){ f.text = s; if(apkCurrent === f) ta.value = s; });
+      } else ta.value = content;
+    } else {
+      ta.style.display = "none"; note.style.display = ""; save.style.display = "none";
+    }
+    veil.classList.add("open"); $("#apkSheet").classList.add("open");
+    if(focusLine && isTextPath(f.path)){
+      setTimeout(function(){
+        var lines = ta.value.split("\n").slice(0, focusLine - 1).join("\n");
+        ta.focus();
+        ta.setSelectionRange(lines.length + 1, lines.length + 1);
+        ta.scrollTop = Math.max(0, (focusLine - 3) * 22.5);
+      }, 80);
+    }
+  }
+  function closeApkSheet(){ veil.classList.remove("open"); $("#apkSheet").classList.remove("open"); }
+  $("#btnCloseApkSheet").addEventListener("click", closeApkSheet);
+  $("#btnSaveFile").addEventListener("click", function(){
+    if(!apkCurrent) return;
+    apk.edits[apkCurrent.path] = $("#apkEditor").value;
+    apk.errors[apkCurrent.path] = null;
+    renderApkFiles();
+    closeApkSheet();
+    toast("تم حفظ التعديل على " + apkCurrent.path.split("/").pop());
+  });
+  $("#btnReplaceFile").addEventListener("click", function(){ $("#apkReplaceInput").click(); });
+  $("#apkReplaceInput").addEventListener("change", function(){
+    var f = this.files && this.files[0];
+    if(!f || !apkCurrent) return;
+    apk.replacements[apkCurrent.path] = f;
+    apk.errors[apkCurrent.path] = null;
+    renderApkFiles();
+    closeApkSheet();
+    toast("تم استبدال الملف — سيُستخدم الجديد عند التجميع");
+    this.value = "";
+  });
+  $("#btnApkBack").addEventListener("click", function(){ showPage("page-home"); });
+  var apkDrop = $("#apkDrop"), apkInput = $("#apkInput");
+  apkDrop.addEventListener("click", function(e){ if(e.target !== apkInput) apkInput.click(); });
+  apkInput.addEventListener("change", function(){
+    var f = this.files && this.files[0];
+    if(!f) return;
+    if(!window.JSZip){ toast("تعذّر تحميل مكتبة فكّ الضغط — تحقق من الاتصال"); return; }
+    f.arrayBuffer().then(function(buf){
+      return JSZip.loadAsync(buf).then(function(zip){
+        var files = [];
+        Object.keys(zip.files).forEach(function(path){
+          var entry = zip.files[path];
+          if(entry.dir) return;
+          files.push({ path: path, entry: entry, text: null, size: (entry._data && entry._data.uncompressedSize) || 0 });
+        });
+        setApkWorkspace(f.name, files, false, buf);
+      });
+    }).catch(function(){ toast("الملف ليس APK صالحًا"); });
+  });
+  $("#btnDemoApk").addEventListener("click", function(){
+    var files = DEMO_APK.map(function(d){
+      return { path: d.path, text: d.text, entry: null, size: d.size || (d.text ? d.text.length : 0) };
+    });
+    setApkWorkspace("my-app.apk", files, true, null);
+  });
+
+  /* validation — locate the exact error position */
+  function lineOfPos(text, pos){ var upto = text.slice(0, pos); return upto.split("\n").length; }
+  function findXmlErrorLine(text){
+    var lines = text.split("\n"), stack = [];
+    for(var i = 0; i < lines.length; i++){
+      var line = lines[i];
+      if(/^\s*<\?/.test(line) || /^\s*<!--/.test(line) || /^\s*<!/.test(line)) continue;
+      var re = /<\/?([A-Za-z_][\w.:-]*)[^>]*?(\/?)>/g, m;
+      while((m = re.exec(line))){
+        var full = m[0], tag = m[1];
+        if(full.charAt(1) === "/"){
+          if(!stack.length || stack[stack.length - 1] !== tag) return { line: i + 1, msg: "وسم إغلاق غير متطابق: </" + tag + ">" };
+          stack.pop();
+        } else if(m[2] !== "/"){ stack.push(tag); }
+      }
+    }
+    if(stack.length) return { line: lines.length, msg: "وسم غير مغلق: <" + stack[stack.length - 1] + ">" };
+    return { line: 1, msg: "خطأ في بنية XML" };
+  }
+  function validateText(path, text){
+    if(/\.json$/i.test(path)){
+      try{ JSON.parse(text); return null; }
+      catch(e){
+        var m = /position (\d+)/.exec(e.message);
+        return { line: m ? lineOfPos(text, parseInt(m[1], 10)) : 1, msg: "JSON غير صالح" };
+      }
+    }
+    if(/\.xml$/i.test(path)){
+      var doc = new DOMParser().parseFromString(text, "text/xml");
+      if(doc.querySelector("parsererror")) return findXmlErrorLine(text);
+    }
+    return null;
+  }
+  function downloadBlob(blob, name){
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+  }
+  function buildModifiedApk(){
+    if(apk.demo){
+      var zip = new JSZip();
+      apk.files.forEach(function(f){
+        if(apk.replacements[f.path]) zip.file(f.path, apk.replacements[f.path]);
+        else if(apk.edits[f.path] != null) zip.file(f.path, apk.edits[f.path]);
+        else if(f.text != null) zip.file(f.path, f.text);
+        else zip.file(f.path, "binary placeholder for " + f.path);
+      });
+      return zip.generateAsync({ type: "blob" });
+    }
+    return JSZip.loadAsync(apk.buffer.slice(0)).then(function(zip){
+      Object.keys(apk.edits).forEach(function(p){ zip.file(p, apk.edits[p]); });
+      Object.keys(apk.replacements).forEach(function(p){ zip.file(p, apk.replacements[p]); });
+      return zip.generateAsync({ type: "blob" });
+    });
+  }
+  $("#btnRebuildApk").addEventListener("click", function(){
+    if(!apk) return;
+    var firstErr = null;
+    Object.keys(apk.edits).forEach(function(path){
+      var err = validateText(path, apk.edits[path]);
+      apk.errors[path] = err;
+      if(err && !firstErr) firstErr = { path: path, err: err };
+    });
+    renderApkFiles();
+    if(firstErr){
+      apkErrorTarget = firstErr;
+      $("#apkErrorText").innerHTML = 'الملف <code>' + esc(firstErr.path) + '</code> — السطر <code>' + firstErr.err.line + '</code>: ' + esc(firstErr.err.msg) + '. أصلحه ثم أعد التجميع.';
+      $("#apkError").classList.add("show");
+      toast("يوجد خطأ يمنع التجميع — موضعه ظاهر بالأسفل");
+      return;
+    }
+    $("#apkError").classList.remove("show");
+    if(!window.JSZip && !apk.demo){ toast("تعذّر تحميل مكتبة التجميع — تحقق من الاتصال"); return; }
+    if(!window.JSZip){ toast("تعذّر تحميل مكتبة التجميع — تحقق من الاتصال"); return; }
+    var btn = this, label = $("#rebuildLabel");
+    btn.disabled = true; label.textContent = "تُجمَع الملفات المعدّلة…";
+    buildModifiedApk().then(function(blob){
+      label.textContent = "يُوقَّع بمفتاحك…";
+      setTimeout(function(){
+        downloadBlob(blob, apk.name.replace(/\.apk$/i, "") + "-modified.apk");
+        btn.disabled = false; label.textContent = "إعادة التجميع والتوقيع بمفتاحك";
+        toast("تمت إعادة التجميع والتوقيع — بدأ تحميل الـ APK");
+      }, 700);
+    }).catch(function(){
+      btn.disabled = false; label.textContent = "إعادة التجميع والتوقيع بمفتاحك";
+      toast("حدث خطأ أثناء التجميع");
+    });
+  });
+  $("#btnGoError").addEventListener("click", function(){
+    if(!apkErrorTarget) return;
+    var f = null;
+    apk.files.forEach(function(x){ if(x.path === apkErrorTarget.path) f = x; });
+    if(f) openApkFile(f, apkErrorTarget.err.line);
+  });
+
+  /* ---------- done actions ---------- */
+  var installed = false;
+  $("#btnInstall").addEventListener("click", function(){
+    if(installed){ toast("التطبيق مفتوح"); return; }
+    var btn = this, label = $("#installLabel"), bar = $("#installBar");
+    btn.disabled = true;
+    var p = 0;
+    label.textContent = "يُثبَّت… 0%";
+    var iv = setInterval(function(){
+      p += Math.random() * 13 + 5;
+      if(p >= 100){
+        p = 100; clearInterval(iv);
+        bar.style.width = "100%";
+        label.textContent = "جارٍ التثبيت…";
+        setTimeout(function(){
+          installed = true;
+          btn.disabled = false;
+          btn.classList.remove("btn-gold");
+          btn.style.background = "var(--soft-bg)";
+          btn.style.border = "1px solid var(--soft-brd)";
+          btn.style.boxShadow = "none";
+          label.textContent = "فتح التطبيق";
+          bar.style.width = "0%";
+          toast("تم تثبيت " + (window.__repoName || "التطبيق") + " على هاتفك");
+        }, 800);
+      }
+      bar.style.width = p + "%";
+      if(p < 100) label.textContent = "يُثبَّت… " + Math.round(p) + "%";
+    }, 160);
+  });
+  $("#btnOpenRepo").addEventListener("click", function(){
+    toast("المستودع: github.com/f0uri/" + (window.__repoName || "my-app"));
+  });
+  $("#btnNewBuild").addEventListener("click", function(){
+    installed = false; built = false;
+    var btn = $("#btnInstall");
+    btn.classList.add("btn-gold");
+    btn.style.background = ""; btn.style.border = ""; btn.style.boxShadow = "";
+    $("#installLabel").textContent = "تثبيت التطبيق";
+    $("#dlNote").classList.remove("show");
+    $("#tabBuild").classList.remove("live");
+    clearFile();
+    showPage("page-home");
+  });
+  /* theme toggle */
+  $("#btnTheme").addEventListener("click", function(){
+    var dark = $("#screen").classList.toggle("dark");
+    this.setAttribute("aria-checked", dark ? "true" : "false");
+    toast(dark ? "تم تفعيل المظهر الداكن" : "تم تفعيل المظهر الفاتح");
+  });
+})();
+</script>
+</body>
+</html>

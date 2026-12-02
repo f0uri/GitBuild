@@ -1,0 +1,14 @@
+{
+  "name": "gitbuild",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GitBuild — واجهة تطبيق GitHub لبناء تطبيقات APK، كما هي.",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node build.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
