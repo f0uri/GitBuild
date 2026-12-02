@@ -60,8 +60,14 @@ jobs:
             fi
           done
           KEYSTORE_PATH="$RUNNER_TEMP/gitbuild-release.jks"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          test -s "$KEYSTORE_PATH"
+          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"; then
+            echo "::error title=Invalid keystore encoding::ANDROID_KEYSTORE_BASE64 must be standard Base64 of the keystore file, not the raw file or a password."
+            exit 1
+          fi
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error title=Empty keystore::ANDROID_KEYSTORE_BASE64 decoded to an empty file."
+            exit 1
+          fi
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
 
       - name: Build APK
