@@ -36,7 +36,7 @@ npm run build
 - الناتج: `GitBuild.apk` (debug signed، قابل للتثبيت مباشرة)
 - يُرفع كـ artifact باسم `GitBuild-apk`، ويُنشر في Releases برابط تنزيل مباشر.
 
-للبناء محليًا يلزم Android SDK وGradle 8.7.1 وJDK 17:
+للبناء محليًا يلزم Android SDK وGradle 8.7 وJDK 17:
 
 ```bash
 cd android
