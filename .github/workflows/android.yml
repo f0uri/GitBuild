@@ -63,4 +63,5 @@ jobs:
 
       - name: Summary
         if: github.event_name != 'pull_request'
-        run: echo "رابط التنزيل: $APK_URL" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "رابط التنزيل: $APK_URL" >> "$GITHUB_STEP_SUMMARY"
