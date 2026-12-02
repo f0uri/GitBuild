@@ -40,6 +40,8 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk GitBuild.apk
           ls -lh GitBuild.apk
+          unzip -l GitBuild.apk | grep -E 'AndroidManifest.xml|classes.dex|assets/index.html|res/mipmap' | head -20
+          unzip -l GitBuild.apk | grep -q 'assets/index.html'
 
       - uses: actions/upload-artifact@v4
         with:
