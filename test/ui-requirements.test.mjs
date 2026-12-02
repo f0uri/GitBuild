@@ -114,11 +114,42 @@ test("GitHub build failures show job, step, log tail, and a copy-details action"
   }
   assert.match(build, /آخر سطور سجل الخطوة/);
   assert.match(html, /var failureDetails = data\.failureDetails \|\| null/);
-  assert.match(html, /showBuildError\(failureMessage, data\.actionsUrl, failureDetails, true\)/);
+  assert.match(html, /showBuildError\(failureMessage, data\.actionsUrl, failureDetails, true, state\)/);
   assert.match(html, /function renderFailureDetails\(details\)/);
   assert.match(html, /function copyFailureDetails\(\)/);
   assert.match(html, /window\.GitBuildBridge\.copyToClipboard\(text\)/);
   assert.doesNotMatch(html, /افتح سجل GitHub Actions لمعرفة الخطأ الحقيقي/);
+});
+
+test("saved projects persist locally and rebuild through the authenticated GitBuild Worker", () => {
+  const projects = sectionBetween('<section class="page" id="page-projects"', '<!-- ===== PAGE: store ===== -->');
+  assert.match(html, /gitbuild\.saved-projects\.v1/);
+  assert.match(html, /projectName:[\s\S]*?repoName:[\s\S]*?repositoryUrl:[\s\S]*?lastBuildState:[\s\S]*?lastFailureReason:[\s\S]*?buildHistory:/);
+  assert.match(html, /localStorage\.setItem\(SAVED_PROJECTS_KEY, JSON\.stringify\(savedProjectRecords\)\)/);
+  assert.match(projects, /id="savedProjectsList"/);
+  assert.match(projects, /id="savedProjectsEmpty"/);
+  assert.match(html, /id="btnCancelProjectRebuild"/);
+  assert.match(html, /data-rebuild-project/);
+  assert.match(html, /startRealGitHubBuild\(selectedSavedProject\.repoName, selectedSavedProject\)/);
+  assert.match(html, /var endpoint = "\/github\/rebuild"/);
+  assert.match(html, /gbServerCall\(endpoint, body\)/);
+  assert.match(html, /Authorization = "Bearer " \+ window\.__gbToken/);
+  assert.match(html, /repoName: repoName, zipBase64: zipBase64/);
+  assert.match(html, /#repoNameTitle\[hidden\],[\s\S]*?#repoField\[hidden\]/);
+});
+
+test("ZIP preflight checks Gradle wrapper, settings, manifest, and compares the last failure", () => {
+  assert.match(html, /function inspectProjectZip\(source\)/);
+  assert.match(html, /hasGradlew:[\s\S]*?gradlew/);
+  assert.match(html, /hasGradleWrapper:[\s\S]*?gradle\\\/wrapper/);
+  assert.match(html, /hasSettingsGradle:[\s\S]*?settings\\\.gradle/);
+  assert.match(html, /hasAndroidManifest:[\s\S]*?androidmanifest\\\.xml/);
+  assert.match(html, /function isGradleWrapperFailure\(reason\)/);
+  assert.match(html, /project\.lastFailureReason/);
+  assert.match(html, /سبب الفشل السابق كان غياب Gradle Wrapper/);
+  assert.match(html, /يبدو أن سبب الفشل السابق المرتبط بالـGradle Wrapper قد أُصلح/);
+  assert.match(html, /id="preflightVeil"/);
+  assert.match(html, /id="btnConfirmPreflight"/);
 });
 
 test("update prompt contains only its title, version, and two action buttons", () => {

@@ -13,6 +13,7 @@
  *   GET  /github/repos
  *   GET  /github/repos/check?name=...
  *   POST /github/build        { repoName, private, zipBase64 }
+ *   POST /github/rebuild      { repoName, zipBase64 }
  *   GET  /github/build-status?repo=...
  *   GET  /github/artifact?repo=...&runId=...
  */
@@ -766,12 +767,27 @@ async function checkRepoName(request, env, auth, url) {
   }
 }
 
-async function putRepoContent(accessToken, owner, repo, path, base64Content, message, branch) {
+async function getRepoContentSha(accessToken, owner, repo, path, branch) {
+  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+  try {
+    const result = await githubApi(accessToken,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`);
+    return result.data && typeof result.data.sha === "string" ? result.data.sha : null;
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+}
+
+async function putRepoContent(accessToken, owner, repo, path, base64Content, message, branch, sha = null) {
+  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+  const body = { message, content: base64Content, branch };
+  if (sha) body.sha = sha;
   return githubApi(accessToken,
-    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path}`,
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}`,
     {
       method: "PUT",
-      body: JSON.stringify({ message, content: base64Content, branch }),
+      body: JSON.stringify(body),
     });
 }
 
@@ -861,6 +877,89 @@ async function startBuild(request, env, auth) {
     sourceBytes: source.size,
     state: "queued",
   }, 201);
+}
+
+async function rebuildBuild(request, env, auth) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  if (!(await rateLimit(env, `github-rebuild:${auth.deviceId}`, 5))) {
+    return json({ error: "وصلت إلى حد إعادة البناء مؤقتًا — حاول بعد دقيقة" }, 429);
+  }
+
+  const body = await jsonBody(request);
+  if (!body) return json({ error: "تعذّر قراءة بيانات إعادة البناء" }, 400);
+  const repoName = String(body.repoName || "");
+  if (!validRepoName(repoName)) return json({ error: "اسم المستودع غير صالح" }, 400);
+  const source = estimateBase64Bytes(body.zipBase64);
+  if (!source.valid || source.size < 4 || !source.text.startsWith("UEs")) {
+    return json({ error: "ملف ZIP غير صالح أو فارغ — ارفع أرشيف ZIP حقيقيًا" }, 400);
+  }
+  if (source.size > MAX_SOURCE_BYTES) {
+    return json({ error: `حجم ZIP يتجاوز الحد الحالي (${Math.floor(MAX_SOURCE_BYTES / 1048576)} MiB)` }, 413);
+  }
+
+  const owner = connection.login;
+  let repository;
+  try {
+    const result = await githubApi(accessToken,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`);
+    repository = result.data;
+    if (!repository || !repository.owner || String(repository.owner.login || "").toLowerCase() !== owner.toLowerCase()) {
+      return json({ error: "لا يمكن إعادة البناء إلا على مستودع تملكه في حساب GitHub المرتبط" }, 403);
+    }
+  } catch (error) {
+    return githubError(error);
+  }
+
+  const branch = repository.default_branch || "main";
+  const workflowPath = ".github/workflows/android.yml";
+  try {
+    const [sourceSha, workflowSha] = await Promise.all([
+      getRepoContentSha(accessToken, owner, repoName, "source.zip", branch),
+      getRepoContentSha(accessToken, owner, repoName, workflowPath, branch),
+    ]);
+    await putRepoContent(accessToken, owner, repoName, "source.zip", source.text,
+      "Update Android project source with GitBuild", branch, sourceSha);
+    await putRepoContent(accessToken, owner, repoName, workflowPath,
+      encodeTextBase64(ANDROID_WORKFLOW), "Update GitBuild Android workflow", branch, workflowSha);
+  } catch (error) {
+    return json({
+      error: "تعذّر تحديث ملفات المشروع في المستودع لإعادة البناء",
+      repository: repository.html_url,
+      actionsUrl: `${repository.html_url}/actions`,
+      detail: error.status ? `GitHub API HTTP ${error.status}` : "network",
+    }, error.status === 404 ? 404 : (error.status === 422 ? 409 : 502));
+  }
+
+  const requestedAt = new Date().toISOString();
+  const buildKey = `build:${await storageId(env, `${auth.deviceId}:${owner}:${repoName}`)}`;
+  await env.KV.put(buildKey, JSON.stringify({ requestedAt, runId: null, owner, repo: repoName }), { expirationTtl: 60 * 60 * 24 * 30 });
+  try {
+    await githubApi(accessToken,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/actions/workflows/android.yml/dispatches`,
+      { method: "POST", body: JSON.stringify({ ref: branch }) });
+  } catch (error) {
+    return json({
+      error: "حُدّثت ملفات المستودع، لكن تعذّر تشغيل GitHub Actions. تحقق من إعدادات Actions وصلاحية workflow.",
+      repository: repository.html_url,
+      actionsUrl: `${repository.html_url}/actions`,
+      detail: error.status ? `GitHub API HTTP ${error.status}` : "network",
+    }, 502);
+  }
+
+  return json({
+    rebuilt: true,
+    repository: {
+      name: repository.name || repoName,
+      fullName: repository.full_name || `${owner}/${repoName}`,
+      htmlUrl: repository.html_url || `https://github.com/${owner}/${repoName}`,
+      private: Boolean(repository.private),
+      branch,
+    },
+    actionsUrl: `${repository.html_url || `https://github.com/${owner}/${repoName}`}/actions`,
+    sourceBytes: source.size,
+    state: "queued",
+  });
 }
 
 async function getWorkflowRuns(accessToken, owner, repo) {
@@ -1017,6 +1116,7 @@ export default {
       if (url.pathname === "/github/repos" && request.method === "GET") return listRepos(request, env, auth);
       if (url.pathname === "/github/repos/check" && request.method === "GET") return checkRepoName(request, env, auth, url);
       if (url.pathname === "/github/build" && request.method === "POST") return startBuild(request, env, auth);
+      if (url.pathname === "/github/rebuild" && request.method === "POST") return rebuildBuild(request, env, auth);
       if (url.pathname === "/github/build-status" && request.method === "GET") return buildStatus(request, env, auth, url);
       if (url.pathname === "/github/artifact" && request.method === "GET") return downloadArtifact(request, env, auth, url);
     }

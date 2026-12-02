@@ -320,6 +320,106 @@ test("creates a real GitHub repo, commits ZIP and workflow, then dispatches Acti
   });
 });
 
+test("rebuild updates the existing owned repository files with their SHAs and dispatches Actions", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-rebuild-1";
+  const token = await issueActivation(env, "GB-REBUILD-TEST", deviceId);
+  const connectionId = crypto.createHmac("sha256", env.CODE_PEPPER).update(deviceId).digest("base64url");
+  const iv = crypto.randomBytes(12);
+  const keyMaterial = await crypto.webcrypto.subtle.digest("SHA-256", Buffer.from(env.TOKEN_ENCRYPTION_KEY));
+  const aesKey = await crypto.webcrypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, ["encrypt"]);
+  const cipher = await crypto.webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, Buffer.from("gho-rebuild-token"));
+  await env.KV.put(`github:${connectionId}`, JSON.stringify({
+    token: `${iv.toString("base64url")}.${Buffer.from(cipher).toString("base64url")}`,
+    login: "actual-user",
+    connectedAt: new Date().toISOString(),
+  }));
+
+  const zipBase64 = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x47, 0x69, 0x74, 0x42, 0x75, 0x69, 0x6c, 0x64]).toString("base64");
+  const requests = [];
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || "GET";
+    const authorization = new Headers(init.headers).get("Authorization");
+    requests.push({ url, method, body: init.body, authorization });
+    assert.equal(authorization, "Bearer gho-rebuild-token");
+    if (url === "https://api.github.com/repos/actual-user/demo-app" && method === "GET") {
+      return jsonResponse({
+        name: "demo-app",
+        full_name: "actual-user/demo-app",
+        html_url: "https://github.com/actual-user/demo-app",
+        private: true,
+        default_branch: "main",
+        owner: { login: "actual-user" },
+      });
+    }
+    if (url.includes("/contents/source.zip?ref=main") && method === "GET") {
+      return jsonResponse({ sha: "source-sha-old" });
+    }
+    if (url.includes("/contents/.github/workflows/android.yml?ref=main") && method === "GET") {
+      return jsonResponse({ sha: "workflow-sha-old" });
+    }
+    if (url.includes("/contents/source.zip") && method === "PUT") {
+      return jsonResponse({ content: { path: "source.zip" } });
+    }
+    if (url.includes("/contents/.github/workflows/android.yml") && method === "PUT") {
+      return jsonResponse({ content: { path: ".github/workflows/android.yml" } });
+    }
+    if (url.includes("/actions/workflows/android.yml/dispatches") && method === "POST") {
+      return jsonResponse({}, 204);
+    }
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/rebuild", {
+      method: "POST",
+      body: { repoName: "demo-app", zipBase64 },
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(result.rebuilt, true);
+    assert.equal(result.repository.fullName, "actual-user/demo-app");
+    assert.equal(result.repository.htmlUrl, "https://github.com/actual-user/demo-app");
+    assert.equal(result.state, "queued");
+    assert.equal(requests.length, 6);
+    assert.equal(requests.some(item => item.url === "https://api.github.com/user/repos"), false);
+    const sourceUpdate = requests.find(item => item.url.includes("/contents/source.zip") && item.method === "PUT");
+    const workflowUpdate = requests.find(item => item.url.includes("/contents/.github/workflows/android.yml") && item.method === "PUT");
+    assert.equal(JSON.parse(sourceUpdate.body).sha, "source-sha-old");
+    assert.equal(JSON.parse(sourceUpdate.body).content, zipBase64);
+    assert.equal(JSON.parse(workflowUpdate.body).sha, "workflow-sha-old");
+    assert.ok(requests.some(item => item.url.includes("/actions/workflows/android.yml/dispatches")));
+  });
+});
+
+test("rebuild rejects repositories owned by a different GitHub account", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-rebuild-owner";
+  const token = await issueActivation(env, "GB-REBUILD-OWNER", deviceId);
+  const connectionId = crypto.createHmac("sha256", env.CODE_PEPPER).update(deviceId).digest("base64url");
+  const iv = crypto.randomBytes(12);
+  const keyMaterial = await crypto.webcrypto.subtle.digest("SHA-256", Buffer.from(env.TOKEN_ENCRYPTION_KEY));
+  const aesKey = await crypto.webcrypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, ["encrypt"]);
+  const cipher = await crypto.webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, Buffer.from("gho-rebuild-owner-token"));
+  await env.KV.put(`github:${connectionId}`, JSON.stringify({
+    token: `${iv.toString("base64url")}.${Buffer.from(cipher).toString("base64url")}`,
+    login: "actual-user",
+    connectedAt: new Date().toISOString(),
+  }));
+
+  await withFetch(async (input, init = {}) => {
+    assert.equal(String(input), "https://api.github.com/repos/actual-user/foreign-repo");
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer gho-rebuild-owner-token");
+    return jsonResponse({ name: "foreign-repo", owner: { login: "someone-else" } });
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/rebuild", {
+      method: "POST",
+      body: { repoName: "foreign-repo", zipBase64: Buffer.from([0x50, 0x4b, 0x03, 0x04]).toString("base64") },
+    }), env);
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /مستودع تملكه/);
+  });
+});
+
 test("returns real workflow status, steps, and artifact metadata", async () => {
   const env = makeEnv();
   const deviceId = "dev-device-status-1";
