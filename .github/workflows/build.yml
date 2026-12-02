@@ -12,6 +12,8 @@ jobs:
           node-version: 20
       - name: Build
         run: npm run build
+      - name: Test app activation contract
+        run: npm test
       - name: Test Cloudflare Worker
         working-directory: cloudflare
         run: npm test

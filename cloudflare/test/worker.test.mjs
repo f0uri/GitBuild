@@ -38,10 +38,14 @@ async function issueActivation(env, code, deviceId, role = "owner") {
   const response = await worker.fetch(new Request("https://worker.test/activate", {
     method: "POST",
     headers: { "Content-Type": "application/json", "CF-Connecting-IP": `activation-${deviceId}` },
-    body: JSON.stringify({ code, deviceId }),
+    body: JSON.stringify({ code, device_id: deviceId, device_name: "Test Android" }),
   }), env);
   const body = await response.json();
   assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.ok, true);
+  assert.equal(body.role, role);
+  assert.equal(body.device_id, deviceId);
+  assert.ok(body.token);
   return body.token;
 }
 
@@ -89,9 +93,14 @@ test("server activation binds a code to one device and verifies JWT", async () =
   const other = await worker.fetch(new Request("https://worker.test/activate", {
     method: "POST",
     headers: { "Content-Type": "application/json", "CF-Connecting-IP": "other-device" },
-    body: JSON.stringify({ code: "GB-OWNER-TEST", deviceId: "dev-device-0002" }),
+    body: JSON.stringify({
+      code: "GB-OWNER-TEST",
+      device_id: "dev-device-0002",
+      device_name: "Second test device",
+    }),
   }), env);
   assert.equal(other.status, 403);
+  assert.deepEqual(await other.json(), { ok: false, error: "device_blocked" });
 
   const id = codeId(env.CODE_PEPPER, "GB-OWNER-TEST");
   await env.KV.put(`code:${id}`, JSON.stringify({ role: "user" }));
@@ -104,9 +113,14 @@ test("rejects invalid activation and missing auth", async () => {
   const invalid = await worker.fetch(new Request("https://worker.test/activate", {
     method: "POST",
     headers: { "Content-Type": "application/json", "CF-Connecting-IP": "invalid-code" },
-    body: JSON.stringify({ code: "GB-NOT-FOUND", deviceId: "dev-device-0001" }),
+    body: JSON.stringify({
+      code: "GB-NOT-FOUND",
+      device_id: "dev-device-0001",
+      device_name: "Test Android",
+    }),
   }), env);
   assert.equal(invalid.status, 401);
+  assert.deepEqual(await invalid.json(), { ok: false, error: "wrong_code" });
 
   const unauthenticated = await worker.fetch(new Request("https://worker.test/github/status"), env);
   assert.equal(unauthenticated.status, 401);

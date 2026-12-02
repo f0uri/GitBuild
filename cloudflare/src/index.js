@@ -271,29 +271,35 @@ async function activate(request, env) {
   }
 
   const body = await jsonBody(request);
-  if (!body) return json({ error: "طلب غير صالح" }, 400);
+  if (!body) return json({ ok: false, error: "bad_request" }, 400);
   const normalized = normalizeCode(body.code);
-  const deviceId = String(body.deviceId || "").trim();
-  if (normalized.length < 6 || normalized.length > 80) return json({ error: "كود التفعيل غير صالح" }, 400);
-  if (!validDeviceId(deviceId)) return json({ error: "معرّف الجهاز غير صالح" }, 400);
+  const deviceId = String(body.device_id || body.deviceId || "").trim();
+  const deviceName = String(body.device_name || body.deviceName || "Android device").trim().slice(0, 120);
+  if (normalized.length < 6 || normalized.length > 80) {
+    return json({ ok: false, error: "wrong_code" }, 401);
+  }
+  if (!validDeviceId(deviceId)) return json({ ok: false, error: "invalid_device_id" }, 400);
 
   const id = await codeId(env, normalized);
   const record = await env.KV.get(`code:${id}`, "json");
   if (!record || record.disabled || !["owner", "user"].includes(record.role)) {
-    return json({ error: "كود التفعيل غير صحيح" }, 401);
+    return json({ ok: false, error: "wrong_code" }, 401);
   }
 
   const bindingKey = `bind:${id}`;
   const existing = await env.KV.get(bindingKey, "json");
-  if (existing && existing.deviceId !== deviceId) {
-    return json({ error: "هذا الكود مرتبط بجهاز آخر" }, 403);
+  if (existing && (existing.blocked === true || existing.disabled === true || existing.deviceId !== deviceId)) {
+    return json({ ok: false, error: "device_blocked" }, 403);
   }
   if (!existing) {
     await env.KV.put(bindingKey, JSON.stringify({
       deviceId,
+      deviceName,
       role: record.role,
       boundAt: new Date().toISOString(),
     }));
+  } else if (existing.deviceName !== deviceName) {
+    await env.KV.put(bindingKey, JSON.stringify({ ...existing, deviceName }));
   }
 
   const now = Math.floor(Date.now() / 1000);
@@ -306,7 +312,13 @@ async function activate(request, env) {
     exp: now + expiresIn,
   }, env.JWT_SECRET);
 
-  return json({ token, role: record.role, expiresIn });
+  return json({
+    ok: true,
+    role: record.role,
+    device_id: deviceId,
+    token,
+    expiresIn,
+  });
 }
 
 async function verifyActivation(request, env) {

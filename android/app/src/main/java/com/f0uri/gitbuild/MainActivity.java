@@ -148,6 +148,18 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new Object() {
             @android.webkit.JavascriptInterface
+            public String getDeviceName() {
+                String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
+                String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+                if (model.isEmpty()) return "Android device";
+                if (manufacturer.isEmpty()
+                        || model.regionMatches(true, 0, manufacturer, 0, manufacturer.length())) {
+                    return model;
+                }
+                return manufacturer + " " + model;
+            }
+
+            @android.webkit.JavascriptInterface
             public void saveFile(final String name, final String base64) {
                 runOnUiThread(() -> saveToDownloads(name, base64));
             }

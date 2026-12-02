@@ -624,13 +624,6 @@
     border:1px solid rgba(255,255,255,.55);
     box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 24px 44px -14px rgba(201,150,46,.55);
   }
-  .device-chip{
-    display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;margin:0 auto 16px;max-width:320px;
-    font-size:12.5px;color:var(--ink-2);
-  }
-  .device-chip b{font-family:"IBM Plex Mono",monospace;direction:ltr;color:var(--ink);font-size:12.5px;letter-spacing:.04em}
-  .device-chip .dot-live{width:7px;height:7px;border-radius:50%;background:#cf3f3a;flex:none;box-shadow:0 0 0 4px rgba(207,63,58,.14)}
-  .device-chip.unlocked .dot-live{background:#12a244;box-shadow:0 0 0 4px rgba(18,162,68,.14)}
   /* افصل انقطاع الخادم عن رسالة الكود الخاطئ، وأظهر حالة إعادة المحاولة. */
   .conn-err{display:none;margin-top:14px;padding:15px 16px;border-radius:20px;text-align:start;background:rgba(207,63,58,.07);border:1px solid rgba(207,63,58,.4)}
   .conn-err.show{display:block;animation:pageIn .4s cubic-bezier(.22,1,.36,1)}
@@ -760,11 +753,6 @@
               <p style="margin:8px auto 0;color:var(--ink-2);font-size:14px;line-height:1.9;max-width:290px">أدخل كود التفعيل لفتح التطبيق</p>
             </div>
 
-            <div class="glass-soft device-chip" id="deviceChip">
-              <span style="display:flex;align-items:center;gap:8px"><span class="dot-live" aria-hidden="true"></span> هذا الجهاز غير مفعّل</span>
-              <b>GB-DEV-A3F9-7K2</b>
-            </div>
-
             <div class="glass code-field" id="codeField">
               <label for="activationInput">كود التفعيل</label>
               <input id="activationInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="GB-••••-••" aria-label="كود التفعيل" />
@@ -844,6 +832,9 @@
               </button>
             </div>
 
+            <button class="btn btn-ghost" id="btnGoToConnect" type="button" hidden style="margin:0 0 14px;min-height:46px">
+              ربط حساب GitHub للمتابعة
+            </button>
             <h3 class="sec-title" style="margin-top:2px">مشروع جديد <small>ZIP لمشروع Android Gradle حقيقي</small></h3>
 
             <div class="glass dropzone" id="dropzone">
@@ -1516,12 +1507,11 @@
   });
   $("#btnPlus").addEventListener("click", function(){ showPage("page-home"); });
   $("#btnEmptyBuild").addEventListener("click", function(){ showPage("page-home"); });
+  $("#btnGoToConnect").addEventListener("click", function(){ showPage("page-connect"); });
 
   /* ---------- activation lock ---------- */
   var activated = false;
   var DEVICE_ID = gbDeviceId();
-  var deviceChipId = $("#deviceChip b");
-  if(deviceChipId) deviceChipId.textContent = DEVICE_ID;
   var activationIdLabel = $("#activationStatusText");
   if(activationIdLabel) activationIdLabel.textContent = "غير مفعّل · " + DEVICE_ID;
   /* لا توجد أكواد أو بصمات تحقق محلية داخل التطبيق. */
@@ -1584,11 +1574,11 @@
   }
   function tryOwnerGate(){
     var inp = $("#ownerGateInput");
-    if(!gbApi() || !window.__gbToken){ ownerGateFail(); return; }
+    if(!gbApi()){ ownerGateFail(); return; }
     if(sessionRole !== "owner"){ ownerGateFail(); return; }
-    gbServerCall("/activate", { code: inp ? inp.value : "", deviceId: gbDeviceId() }).then(function(res){
+    gbActivationRequest(inp ? inp.value : "").then(function(res){
       if(res.ok && res.data.role === "owner"){
-        window.__gbToken = res.data.token;
+        window.__gbToken = res.data.token || window.__gbToken || null;
         closeOwnerGate();
         addSecEvent("فتح المالك إعدادات المالك بعد التحقق من الخادم");
         showPage("page-owner");
@@ -1617,8 +1607,6 @@
     if(pill) pill.textContent = owner ? "مالك" : "مستخدم";
     var st = $("#activationStatusText");
     if(st) st.textContent = (owner ? "مفعّل كمالك" : "مفعّل كمستخدم") + " · " + gbDeviceId();
-    var chipId = $("#deviceChip b");
-    if(chipId) chipId.textContent = gbDeviceId();
   }
   function lockApp(){
     stopActivationRetry();
@@ -1628,8 +1616,6 @@
     connected = false;
     window.__gbToken = null;
     sessionRole = null;
-    var chip = $("#deviceChip");
-    if(chip){ chip.classList.remove("unlocked"); chip.querySelector("span").innerHTML = '<span class="dot-live" aria-hidden="true"></span> ' + "هذا الجهاز غير مفعّل"; }
     var inp = $("#activationInput"); if(inp) inp.value = "";
     $("#activateErr").classList.remove("show");
     $("#tabbar").style.display = "none";
@@ -1660,6 +1646,33 @@
       try { localStorage.setItem("gb_device_id", id); } catch(e){}
     }
     return "dev-" + id;
+  }
+  function gbDeviceName(){
+    try {
+      var nativeName = window.GitBuildBridge && window.GitBuildBridge.getDeviceName
+        ? window.GitBuildBridge.getDeviceName() : "";
+      nativeName = String(nativeName || "").trim().slice(0, 80);
+      if(nativeName) return nativeName;
+    } catch(e){}
+    return /Android/i.test(String(navigator.userAgent || "")) ? "Android device" : "Web browser";
+  }
+  var GB_ACTIVATION_ENDPOINT = "https://gitbuild-activation.mansouriyoussef070.workers.dev/activate";
+  function gbActivationRequest(code){
+    var body = {
+      code: String(code || ""),
+      device_id: gbDeviceId(),
+      device_name: gbDeviceName()
+    };
+    return fetch(GB_ACTIVATION_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store"
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){
+        return { ok: r.ok && d.ok === true, status: r.status, data: d };
+      });
+    });
   }
   function gbServerRequest(path, method, body){
     var headers = { "Content-Type": "application/json" };
@@ -1710,21 +1723,27 @@
     $("#codeField").classList.add("shake");
     setTimeout(function(){ $("#codeField").classList.remove("shake"); }, 450);
   }
+  function gbActivationErrorMessage(res){
+    var error = res && res.data ? res.data.error : "";
+    if(error === "wrong_code") return "كود التفعيل غير صحيح — تأكد منه وحاول مرة أخرى";
+    if(error === "device_blocked") return "هذا الجهاز غير مسموح له بالتفعيل. تواصل مع مالك التطبيق.";
+    return error || "تعذّر التفعيل — تحقق من الكود وحاول مجددًا";
+  }
   function gbServerActivate(code){
     stopActivationRetry();
     var btn = $("#btnActivate");
     var original = btn.innerHTML;
     btn.disabled = true;
     btn.innerHTML = '<span class="spin" style="border-color:rgba(46,33,3,.3);border-top-color:#2e2103"></span> جارٍ التحقق من الكود…';
-    gbServerCall("/activate", { code: code, deviceId: gbDeviceId() }).then(function(res){
+    return gbActivationRequest(code).then(function(res){
       btn.disabled = false;
       btn.innerHTML = original;
       if(actInput && actInput.value !== code) return;
-      if(!res.ok){
+      if(!res.ok || !res.data || (res.data.role !== "owner" && res.data.role !== "user")){
         if(res.status >= 500 || res.status === 0){ showActivationConnectionError(code); return; }
         $("#connErr").classList.remove("show");
         activationRetryCount = 0;
-        var msg = res.data && res.data.error ? res.data.error : "تعذّر التفعيل — تحقق من الكود وحاول مجددًا";
+        var msg = gbActivationErrorMessage(res);
         gbShowActivateError(msg);
         addSecEvent("محاولة تفعيل عبر الخادم فشلت: " + msg);
         return;
@@ -1733,23 +1752,20 @@
       activationRetryCount = 0;
       $("#connErr").classList.remove("show");
       activated = true;
-      sessionRole = res.data.role === "owner" ? "owner" : "user";
-      window.__gbToken = res.data.token;
+      sessionRole = res.data.role;
+      window.__gbToken = res.data.token || null;
       renderDevices();
-      var chip2 = $("#deviceChip");
-      if(chip2){ chip2.classList.add("unlocked"); chip2.querySelector("span").innerHTML = '<span class="dot-live" aria-hidden="true"></span> هذا الجهاز مفعّل'; }
       addSecEvent(sessionRole === "owner" ? "دخل المالك بكود المالك عبر الخادم" : "فُعّل التطبيق بكود المستخدم عبر الخادم");
       applyRole();
+      updateGithubAccount(null);
+      $("#tabbar").style.display = "grid";
+      showPage("page-home");
       toast(sessionRole === "owner" ? "تم التحقق من كود المالك" : "تم التحقق من كود المستخدم");
-      gbLoadGithubStatus().then(function(isConnected){
-        if(isConnected){
-          $("#tabbar").style.display = "grid";
-          loadGitHubRepos(false);
-          showPage("page-home");
-        } else {
-          showPage("page-connect");
-        }
-      });
+      if(window.__gbToken){
+        gbLoadGithubStatus().then(function(isConnected){
+          if(isConnected) loadGitHubRepos(false);
+        });
+      }
     }).catch(function(){
       btn.disabled = false;
       btn.innerHTML = original;
@@ -1786,6 +1802,8 @@
     if(stateEl) stateEl.textContent = connected ? "مرتبط بحساب GitHub الحقيقي" : "اربط GitHub للمتابعة";
     var settingsAccount = $("#githubSettingsAccount");
     if(settingsAccount) settingsAccount.textContent = connected ? "@" + account.login + " · مرتبط" : "غير مرتبط";
+    var connectButton = $("#btnGoToConnect");
+    if(connectButton) connectButton.hidden = connected;
     var modalName = $("#githubAuthStatus");
     if(modalName && connected) modalName.textContent = "تم الربط بالحساب @" + account.login;
   }
