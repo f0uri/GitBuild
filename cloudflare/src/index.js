@@ -5,9 +5,9 @@
  *   POST /activate
  *   POST /verify
  *
- * GitHub Device Flow (the OAuth access token never leaves this Worker):
- *   POST /github/device/start
- *   POST /github/device/poll
+ * GitHub Device Flow is performed by the Android native app; the access token
+ * is sent once to this Worker over TLS and encrypted before storage:
+ *   POST /github/connect
  *   GET  /github/status
  *   POST /github/disconnect
  *   GET  /github/repos
@@ -20,8 +20,6 @@
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const GH_API = "https://api.github.com";
-const GH_DEVICE_CODE_URL = "https://github.com/login/device/code";
-const GH_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -257,8 +255,15 @@ async function authenticate(request, env) {
     env.KV.get(`bind:${payload.cid}`, "json"),
   ]);
   if (!record || record.disabled || record.role !== payload.role
-      || !binding || binding.deviceId !== payload.sub || binding.role !== payload.role) {
+      || !binding || binding.deviceId !== payload.sub || binding.role !== payload.role
+      || binding.blocked === true || binding.disabled === true) {
     return { error: "تم إلغاء هذا التفعيل", status: 401 };
+  }
+  if (payload.role === "user") {
+    const activeUserCodeId = await env.KV.get("user-code:active");
+    if (activeUserCodeId && activeUserCodeId !== payload.cid) {
+      return { error: "تم إلغاء هذا التفعيل", status: 401 };
+    }
   }
   return { deviceId: payload.sub, codeId: payload.cid, role: payload.role };
 }
@@ -284,6 +289,12 @@ async function activate(request, env) {
   const record = await env.KV.get(`code:${id}`, "json");
   if (!record || record.disabled || !["owner", "user"].includes(record.role)) {
     return json({ ok: false, error: "wrong_code" }, 401);
+  }
+  if (record.role === "user") {
+    const activeUserCodeId = await env.KV.get("user-code:active");
+    if (activeUserCodeId && activeUserCodeId !== id) {
+      return json({ ok: false, error: "wrong_code" }, 401);
+    }
   }
 
   const bindingKey = `bind:${id}`;
@@ -329,8 +340,117 @@ async function verifyActivation(request, env) {
   return json({ valid: true, role: payload.role, deviceId: payload.sub, exp: payload.exp });
 }
 
-function githubReady(env) {
-  return Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_ID !== "PASTE_OAUTH_APP_CLIENT_ID");
+async function listKvKeys(env, prefix) {
+  const keys = [];
+  let cursor;
+  do {
+    const options = { prefix, limit: 1000 };
+    if (cursor) options.cursor = cursor;
+    const page = await env.KV.list(options);
+    keys.push(...(page.keys || []).map(key => key.name));
+    if (page.list_complete !== false || !page.cursor) break;
+    cursor = page.cursor;
+  } while (cursor);
+  return keys;
+}
+
+async function ownerDevices(env) {
+  const [bindingKeys, activeUserCodeId] = await Promise.all([
+    listKvKeys(env, "bind:"),
+    env.KV.get("user-code:active"),
+  ]);
+  const devices = [];
+  for (const bindingKey of bindingKeys) {
+    const id = bindingKey.slice("bind:".length);
+    const binding = await env.KV.get(bindingKey, "json");
+    if (!binding || binding.role !== "user") continue;
+    const record = await env.KV.get(`code:${id}`, "json");
+    const isActiveCode = !activeUserCodeId || activeUserCodeId === id;
+    devices.push({
+      deviceKey: await hmac(env.CODE_PEPPER, `owner-device:${id}`),
+      name: String(binding.deviceName || "Android device").slice(0, 120),
+      enabled: isActiveCode && !binding.blocked && !binding.disabled && !(record && record.disabled),
+    });
+  }
+  return devices.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function listOwnerDevices(request, env, auth) {
+  if (auth.role !== "owner") return json({ error: "هذه العملية متاحة للمالك فقط" }, 403);
+  try {
+    return json({ devices: await ownerDevices(env) });
+  } catch {
+    return json({ error: "تعذّر تحميل قائمة الأجهزة" }, 500);
+  }
+}
+
+async function toggleOwnerDevice(request, env, auth, deviceKey) {
+  if (auth.role !== "owner") return json({ error: "هذه العملية متاحة للمالك فقط" }, 403);
+  if (!/^[A-Za-z0-9_-]{30,64}$/.test(deviceKey)) return json({ error: "الجهاز غير موجود" }, 404);
+  const body = await jsonBody(request);
+  if (!body || typeof body.enabled !== "boolean") return json({ error: "اختر حالة الجهاز" }, 400);
+
+  try {
+    const bindingKeys = await listKvKeys(env, "bind:");
+    for (const bindingKey of bindingKeys) {
+      const id = bindingKey.slice("bind:".length);
+      const binding = await env.KV.get(bindingKey, "json");
+      if (!binding || binding.role !== "user") continue;
+      const candidate = await hmac(env.CODE_PEPPER, `owner-device:${id}`);
+      if (!constantTimeEqual(candidate, deviceKey)) continue;
+      if (body.enabled) {
+        const [record, activeUserCodeId] = await Promise.all([
+          env.KV.get(`code:${id}`, "json"),
+          env.KV.get("user-code:active"),
+        ]);
+        if (!record || record.disabled || (activeUserCodeId && activeUserCodeId !== id)) {
+          return json({ error: "كود هذا الجهاز غير نشط — عيّن كود مستخدم جديدًا" }, 409);
+        }
+      }
+      await env.KV.put(bindingKey, JSON.stringify({
+        ...binding,
+        blocked: !body.enabled,
+        disabled: !body.enabled,
+      }));
+      return json({ ok: true, enabled: body.enabled });
+    }
+  } catch {
+    return json({ error: "تعذّر تحديث حالة الجهاز" }, 500);
+  }
+  return json({ error: "الجهاز غير موجود" }, 404);
+}
+
+async function changeUserCode(request, env, auth) {
+  if (auth.role !== "owner") return json({ error: "هذه العملية متاحة للمالك فقط" }, 403);
+  const body = await jsonBody(request);
+  const normalized = normalizeCode(body && body.code);
+  if (normalized.length < 6 || normalized.length > 80) {
+    return json({ error: "أدخل كود مستخدم من 6 إلى 80 خانة" }, 400);
+  }
+  const id = await codeId(env, normalized);
+  if (await env.KV.get(`code:${id}`, "json")) {
+    return json({ error: "هذا الكود مستخدم بالفعل — اختر كودًا جديدًا" }, 409);
+  }
+
+  const changedAt = new Date().toISOString();
+  await env.KV.put(`code:${id}`, JSON.stringify({
+    role: "user",
+    label: "كود المستخدم",
+    createdAt: changedAt,
+  }));
+  // The active-code pointer immediately invalidates existing user JWTs, including
+  // legacy installations whose initial user code had no pointer yet.
+  await env.KV.put("user-code:active", id);
+  const previousUserCodes = await listKvKeys(env, "code:");
+  for (const key of previousUserCodes) {
+    const previousId = key.slice("code:".length);
+    if (previousId === id) continue;
+    const record = await env.KV.get(key, "json");
+    if (record && record.role === "user" && !record.disabled) {
+      await env.KV.put(key, JSON.stringify({ ...record, disabled: true, disabledAt: changedAt }));
+    }
+  }
+  return json({ ok: true });
 }
 
 async function githubApi(accessToken, path, options = {}) {
@@ -378,128 +498,36 @@ async function getGithubConnection(auth, env) {
   }
 }
 
-async function startDeviceFlow(request, env, auth) {
-  if (!githubReady(env)) return json({ error: "أضف GitHub OAuth App Client ID إلى wrangler.toml ثم انشر Worker" }, 503);
+async function connectGithub(request, env, auth) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  if (!(await rateLimit(env, `github-device:${ip}`, 10))) return json({ error: "محاولات ربط كثيرة — انتظر دقيقة" }, 429);
-
-  const form = new URLSearchParams({
-    client_id: env.GITHUB_CLIENT_ID,
-    scope: env.GITHUB_SCOPE || "repo workflow",
-  });
-  const response = await fetch(GH_DEVICE_CODE_URL, {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
-    body: form,
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data.device_code || !data.user_code) {
-    return json({ error: "لم يستطع GitHub بدء تفويض الجهاز", detail: data.error || `HTTP ${response.status}` }, 502);
+  if (!(await rateLimit(env, `github-connect:${ip}`, 20))) {
+    return json({ error: "محاولات ربط كثيرة — انتظر دقيقة" }, 429);
   }
-
-  const flowId = crypto.randomUUID();
-  const flowStorageKey = `ghflow:${await storageId(env, `${auth.deviceId}:${flowId}`)}`;
-  const expiresIn = Number(data.expires_in) || 900;
-  const interval = Math.max(5, Number(data.interval) || 5);
-  await env.KV.put(flowStorageKey, JSON.stringify({
-    deviceId: auth.deviceId,
-    deviceCode: await encryptString(env, data.device_code),
-    interval,
-    nextPollAt: 0,
-    expiresAt: Date.now() + expiresIn * 1000,
-  }), { expirationTtl: expiresIn + 60 });
-
-  return json({
-    flowId,
-    userCode: data.user_code,
-    verificationUri: data.verification_uri || "https://github.com/login/device",
-    expiresIn,
-    interval,
-  });
-}
-
-async function pollDeviceFlow(request, env, auth) {
-  if (!githubReady(env)) return json({ error: "خادم ربط GitHub غير مهيأ" }, 503);
   const body = await jsonBody(request);
-  const flowId = String(body && body.flowId || "");
-  if (!/^[0-9a-f-]{36}$/i.test(flowId)) return json({ error: "جلسة التفويض غير صالحة" }, 400);
-
-  const flowStorageKey = `ghflow:${await storageId(env, `${auth.deviceId}:${flowId}`)}`;
-  const flow = await env.KV.get(flowStorageKey, "json");
-  if (!flow || flow.deviceId !== auth.deviceId) return json({ error: "انتهت جلسة ربط GitHub — ابدأ من جديد" }, 410);
-  if (Date.now() >= flow.expiresAt) {
-    await env.KV.delete(flowStorageKey);
-    return json({ error: "انتهت مدة رمز GitHub — ابدأ الربط من جديد" }, 410);
-  }
-  if (Date.now() < flow.nextPollAt) {
-    return json({ status: "pending", retryAfter: Math.max(1, Math.ceil((flow.nextPollAt - Date.now()) / 1000)) });
+  const accessToken = String(body && body.access_token || "").trim();
+  if (accessToken.length < 20 || accessToken.length > 4096 || /\s/.test(accessToken)) {
+    return json({ error: "رمز GitHub غير صالح" }, 400);
   }
 
-  flow.nextPollAt = Date.now() + flow.interval * 1000;
-  await env.KV.put(flowStorageKey, JSON.stringify(flow), {
-    expirationTtl: Math.max(60, Math.ceil((flow.expiresAt - Date.now()) / 1000) + 60),
-  });
-
-  let deviceCode;
   try {
-    deviceCode = await decryptString(env, flow.deviceCode);
-  } catch {
-    await env.KV.delete(flowStorageKey);
-    return json({ error: "تعذّر استكمال جلسة GitHub — ابدأ من جديد" }, 500);
-  }
+    const result = await githubApi(accessToken, "/user");
+    const user = result.data;
+    if (!user || !user.login) return json({ error: "تعذّر التحقق من حساب GitHub" }, 502);
 
-  const form = new URLSearchParams({
-    client_id: env.GITHUB_CLIENT_ID,
-    device_code: deviceCode,
-    grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-  });
-  const response = await fetch(GH_ACCESS_TOKEN_URL, {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
-    body: form,
-  });
-  const result = await response.json().catch(() => ({}));
-  if (result.error === "authorization_pending") return json({ status: "pending", retryAfter: flow.interval });
-  if (result.error === "slow_down") {
-    flow.interval += 5;
-    flow.nextPollAt = Date.now() + flow.interval * 1000;
-    await env.KV.put(flowStorageKey, JSON.stringify(flow), {
-      expirationTtl: Math.max(60, Math.ceil((flow.expiresAt - Date.now()) / 1000) + 60),
-    });
-    return json({ status: "pending", retryAfter: flow.interval });
+    const connectionKey = `github:${await storageId(env, auth.deviceId)}`;
+    await env.KV.put(connectionKey, JSON.stringify({
+      token: await encryptString(env, accessToken),
+      login: user.login,
+      id: user.id,
+      avatarUrl: user.avatar_url || "",
+      htmlUrl: user.html_url || `https://github.com/${user.login}`,
+      scopes: result.response.headers.get("X-OAuth-Scopes") || "repo workflow",
+      connectedAt: new Date().toISOString(),
+    }));
+    return json({ ok: true, account: { login: user.login } });
+  } catch (error) {
+    return githubError(error);
   }
-  if (result.error === "access_denied") {
-    await env.KV.delete(flowStorageKey);
-    return json({ error: "رفضت تفويض GitHub" }, 403);
-  }
-  if (result.error === "expired_token") {
-    await env.KV.delete(flowStorageKey);
-    return json({ error: "انتهت مدة رمز GitHub — ابدأ الربط من جديد" }, 410);
-  }
-  if (!response.ok || !result.access_token) {
-    return json({ error: "لم يكتمل تفويض GitHub", detail: result.error || `HTTP ${response.status}` }, 502);
-  }
-
-  const userResult = await githubApi(result.access_token, "/user");
-  const user = userResult.data;
-  if (!user || !user.login) return json({ error: "تعذّر التحقق من حساب GitHub" }, 502);
-
-  const connectionKey = `github:${await storageId(env, auth.deviceId)}`;
-  await env.KV.put(connectionKey, JSON.stringify({
-    token: await encryptString(env, result.access_token),
-    login: user.login,
-    id: user.id,
-    avatarUrl: user.avatar_url || "",
-    htmlUrl: user.html_url || `https://github.com/${user.login}`,
-    scopes: result.scope || "repo workflow",
-    connectedAt: new Date().toISOString(),
-  }));
-  await env.KV.delete(flowStorageKey);
-  return json({ status: "connected", account: {
-    login: user.login,
-    avatarUrl: user.avatar_url || "",
-    htmlUrl: user.html_url || `https://github.com/${user.login}`,
-  } });
 }
 
 async function githubStatus(request, env, auth) {
@@ -772,16 +800,25 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "gitbuild-activation", githubConfigured: githubReady(env) });
+      return json({ ok: true, service: "gitbuild-activation" });
     }
     if (url.pathname === "/activate" && request.method === "POST") return activate(request, env);
     if (url.pathname === "/verify" && request.method === "POST") return verifyActivation(request, env);
 
+    if (url.pathname === "/owner/devices" || url.pathname === "/owner/user-code" || url.pathname.startsWith("/owner/devices/")) {
+      const auth = await authenticate(request, env);
+      if (auth.error) return json({ error: auth.error }, auth.status || 500);
+      if (url.pathname === "/owner/devices" && request.method === "GET") return listOwnerDevices(request, env, auth);
+      if (url.pathname === "/owner/user-code" && request.method === "POST") return changeUserCode(request, env, auth);
+      const deviceMatch = url.pathname.match(/^\/owner\/devices\/([A-Za-z0-9_-]{30,64})$/);
+      if (deviceMatch && request.method === "POST") return toggleOwnerDevice(request, env, auth, deviceMatch[1]);
+      return json({ error: "غير موجود" }, 404);
+    }
+
     if (url.pathname.startsWith("/github/")) {
       const auth = await authenticate(request, env);
       if (auth.error) return json({ error: auth.error }, auth.status || 500);
-      if (url.pathname === "/github/device/start" && request.method === "POST") return startDeviceFlow(request, env, auth);
-      if (url.pathname === "/github/device/poll" && request.method === "POST") return pollDeviceFlow(request, env, auth);
+      if (url.pathname === "/github/connect" && request.method === "POST") return connectGithub(request, env, auth);
       if (url.pathname === "/github/status" && request.method === "GET") return githubStatus(request, env, auth);
       if (url.pathname === "/github/disconnect" && request.method === "POST") return disconnectGithub(request, env, auth);
       if (url.pathname === "/github/repos" && request.method === "GET") return listRepos(request, env, auth);

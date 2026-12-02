@@ -9,12 +9,6 @@ kv_namespaces = [
   { binding = "KV", id = "REPLACE_WITH_KV_NAMESPACE_ID" }
 ]
 
-# OAuth App Client ID علني، وليس سرًا. أنشئ OAuth App في GitHub
-# وفعّل Device Flow، ثم ضع Client ID هنا.
-[vars]
-GITHUB_CLIENT_ID = "PASTE_OAUTH_APP_CLIENT_ID"
-GITHUB_SCOPE = "repo workflow"
-
 # تُضاف الأسرار بواسطة Wrangler ولا تُحفظ في هذا الملف:
 #   npx wrangler secret put JWT_SECRET
 #   npx wrangler secret put CODE_PEPPER

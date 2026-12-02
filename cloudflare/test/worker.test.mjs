@@ -14,6 +14,13 @@ class MockKV {
     this.map.set(key, typeof value === "string" ? value : JSON.stringify(value));
   }
   async delete(key) { this.map.delete(key); }
+  async list({ prefix = "", limit = 1000, cursor } = {}) {
+    const names = [...this.map.keys()].filter(key => key.startsWith(prefix)).sort();
+    const start = cursor ? Number(cursor) : 0;
+    const keys = names.slice(start, start + limit).map(name => ({ name }));
+    const next = start + keys.length;
+    return { keys, list_complete: next >= names.length, cursor: next < names.length ? String(next) : undefined };
+  }
 }
 
 function makeEnv() {
@@ -59,10 +66,10 @@ function authorized(token, path, { method = "GET", body } = {}) {
   });
 }
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(status === 204 ? null : JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...extraHeaders },
   });
 }
 
@@ -79,7 +86,6 @@ test("health reports worker and OAuth configuration", async () => {
   assert.deepEqual(await response.json(), {
     ok: true,
     service: "gitbuild-activation",
-    githubConfigured: true,
   });
 });
 
@@ -126,43 +132,106 @@ test("rejects invalid activation and missing auth", async () => {
   assert.equal(unauthenticated.status, 401);
 });
 
-test("GitHub Device Flow stores encrypted token server-side", async () => {
+test("owner can list user devices without raw IDs, change the user code, and toggle access", async () => {
+  const env = makeEnv();
+  const ownerDeviceId = "dev-device-owner-admin";
+  const ownerToken = await issueActivation(env, "GB-OWNER-ADMIN", ownerDeviceId, "owner");
+  const userDeviceId = "dev-device-user-child";
+  const oldUserToken = await issueActivation(env, "GB-USER-OLD-CODE", userDeviceId, "user");
+
+  const userList = await worker.fetch(authorized(oldUserToken, "/owner/devices"), env);
+  assert.equal(userList.status, 403);
+
+  const listed = await worker.fetch(authorized(ownerToken, "/owner/devices"), env);
+  assert.equal(listed.status, 200);
+  const listBody = await listed.json();
+  assert.equal(listBody.devices.length, 1);
+  assert.equal(listBody.devices[0].name, "Test Android");
+  assert.equal(listBody.devices[0].enabled, true);
+  assert.equal("deviceId" in listBody.devices[0], false);
+  assert.equal(JSON.stringify(listBody).includes(userDeviceId), false);
+  assert.match(listBody.devices[0].deviceKey, /^[A-Za-z0-9_-]{43}$/);
+
+  const disabled = await worker.fetch(authorized(ownerToken, `/owner/devices/${listBody.devices[0].deviceKey}`, {
+    method: "POST",
+    body: { enabled: false },
+  }), env);
+  assert.deepEqual(await disabled.json(), { ok: true, enabled: false });
+  const invalidated = await worker.fetch(authorized(oldUserToken, "/verify", { method: "POST", body: {} }), env);
+  assert.equal(invalidated.status, 401);
+
+  const reenabled = await worker.fetch(authorized(ownerToken, `/owner/devices/${listBody.devices[0].deviceKey}`, {
+    method: "POST",
+    body: { enabled: true },
+  }), env);
+  assert.deepEqual(await reenabled.json(), { ok: true, enabled: true });
+  const restored = await worker.fetch(authorized(oldUserToken, "/verify", { method: "POST", body: {} }), env);
+  assert.equal(restored.status, 200);
+
+  const changedCode = await worker.fetch(authorized(ownerToken, "/owner/user-code", {
+    method: "POST",
+    body: { code: "GB-NEW-USER-CODE-123" },
+  }), env);
+  assert.deepEqual(await changedCode.json(), { ok: true });
+  const activeId = await env.KV.get("user-code:active");
+  assert.ok(activeId);
+
+  const oldSession = await worker.fetch(authorized(oldUserToken, "/verify", { method: "POST", body: {} }), env);
+  assert.equal(oldSession.status, 401);
+  const oldCodeActivation = await worker.fetch(new Request("https://worker.test/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "owner-old-user-code" },
+    body: JSON.stringify({ code: "GB-USER-OLD-CODE", device_id: "dev-device-another-user", device_name: "Another phone" }),
+  }), env);
+  assert.equal(oldCodeActivation.status, 401);
+
+  const oldDeviceReenable = await worker.fetch(authorized(ownerToken, `/owner/devices/${listBody.devices[0].deviceKey}`, {
+    method: "POST",
+    body: { enabled: true },
+  }), env);
+  assert.equal(oldDeviceReenable.status, 409);
+  const afterRotation = await worker.fetch(authorized(ownerToken, "/owner/devices"), env);
+  const afterRotationBody = await afterRotation.json();
+  assert.equal(afterRotationBody.devices[0].enabled, false);
+
+  const newCodeActivation = await worker.fetch(new Request("https://worker.test/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "owner-new-user-code" },
+    body: JSON.stringify({ code: "GB-NEW-USER-CODE-123", device_id: "dev-device-new-user", device_name: "New phone" }),
+  }), env);
+  assert.equal(newCodeActivation.status, 200);
+  const newUserToken = (await newCodeActivation.json()).token;
+  const newSession = await worker.fetch(authorized(newUserToken, "/verify", { method: "POST", body: {} }), env);
+  assert.equal(newSession.status, 200);
+  const allDevices = await worker.fetch(authorized(ownerToken, "/owner/devices"), env);
+  const allDevicesBody = await allDevices.json();
+  assert.equal(allDevicesBody.devices.length, 2);
+  assert.deepEqual(allDevicesBody.devices.map(device => device.enabled).sort(), [false, true]);
+});
+
+test("native GitHub Device Flow connects through /github/connect and stores only an encrypted token", async () => {
   const env = makeEnv();
   const deviceId = "dev-device-oauth-1";
   const token = await issueActivation(env, "GB-OAUTH-TEST", deviceId);
-  let accessTokenPolls = 0;
+  let userLookups = 0;
 
   await withFetch(async (input, init = {}) => {
     const url = String(input);
-    if (url === "https://github.com/login/device/code") {
-      assert.equal(init.method, "POST");
-      return jsonResponse({
-        device_code: "short-lived-device-secret",
-        user_code: "ABCD-EFGH",
-        verification_uri: "https://github.com/login/device",
-        expires_in: 900,
-        interval: 5,
-      });
-    }
-    if (url === "https://github.com/login/oauth/access_token") {
-      accessTokenPolls++;
-      return jsonResponse({ access_token: "gho-test-super-secret", scope: "repo,workflow", token_type: "bearer" });
-    }
-    if (url === "https://api.github.com/user") {
-      assert.match(new Headers(init.headers).get("Authorization"), /gho-test-super-secret/);
-      return jsonResponse({ login: "actual-user", id: 123, avatar_url: "https://avatars.example/user.png", html_url: "https://github.com/actual-user" });
-    }
-    throw new Error(`Unexpected URL ${url}`);
+    assert.equal(url, "https://api.github.com/user");
+    assert.equal(init.method || "GET", "GET");
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer gho-test-super-secret");
+    userLookups++;
+    return jsonResponse({ login: "actual-user", id: 123, avatar_url: "https://avatars.example/user.png", html_url: "https://github.com/actual-user" }, 200, {
+      "X-OAuth-Scopes": "repo, workflow",
+    });
   }, async () => {
-    const start = await worker.fetch(authorized(token, "/github/device/start", { method: "POST", body: {} }), env);
-    assert.equal(start.status, 200);
-    const startBody = await start.json();
-    assert.equal(startBody.userCode, "ABCD-EFGH");
-    assert.ok(startBody.flowId);
-
-    const firstPoll = await worker.fetch(authorized(token, "/github/device/poll", { method: "POST", body: { flowId: startBody.flowId } }), env);
-    assert.equal((await firstPoll.json()).status, "connected");
-    assert.equal(accessTokenPolls, 1);
+    const response = await worker.fetch(authorized(token, "/github/connect", {
+      method: "POST",
+      body: { access_token: "gho-test-super-secret" },
+    }), env);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, account: { login: "actual-user" } });
+    assert.equal(userLookups, 1);
 
     const status = await worker.fetch(authorized(token, "/github/status"), env);
     const statusBody = await status.json();
@@ -172,6 +241,9 @@ test("GitHub Device Flow stores encrypted token server-side", async () => {
     const connectionEntry = [...env.KV.map.entries()].find(([key]) => key.startsWith("github:"));
     assert.ok(connectionEntry);
     assert.equal(connectionEntry[1].includes("gho-test-super-secret"), false);
+
+    const legacy = await worker.fetch(authorized(token, "/github/device/start", { method: "POST", body: {} }), env);
+    assert.equal(legacy.status, 404);
   });
 });
 

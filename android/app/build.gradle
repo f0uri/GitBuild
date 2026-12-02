@@ -51,6 +51,9 @@ tasks.register("copyWebAssets", Copy) {
     from("${rootDir}/../docs/icon.png") {
         into("docs")
     }
+    from("${rootDir}/../vendor") {
+        into("vendor")
+    }
     into("${projectDir}/src/main/assets")
 }
 

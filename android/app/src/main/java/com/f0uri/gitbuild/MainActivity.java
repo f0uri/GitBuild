@@ -33,16 +33,20 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * غلاف أندرويد رقيق حول واجهة GitBuild: يحمّل index.html من assets كما هو،
@@ -54,11 +58,18 @@ public class MainActivity extends Activity {
     private static final int REQ_LEGACY_STORAGE = 1002;
     private static final int REQ_INSTALL_PERMISSION = 1003;
     private static final String RELEASES_API_URL = "https://api.github.com/repos/f0uri/GitBuild/releases/latest";
+    private static final String GITHUB_OAUTH_CLIENT_ID = "Ov23liJqt4kN5G7wnnyn";
+    private static final String GITHUB_CONNECT_URL = "https://gitbuild-activation.mansouriyoussef070.workers.dev/github/connect";
+    private static final String GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
+    private static final String GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService githubExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger githubFlowGeneration = new AtomicInteger(0);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private volatile Future<?> activeGithubFlow;
     private volatile boolean updateCheckRunning = false;
     private long activeUpdateDownloadId = -1L;
     private int activeUpdateVersionCode = 0;
@@ -173,6 +184,28 @@ public class MainActivity extends Activity {
             public void downloadAndInstallUpdate(final String url, final int versionCode) {
                 runOnUiThread(() -> enqueueUpdateDownload(url, versionCode));
             }
+
+            @android.webkit.JavascriptInterface
+            public void startGithubDeviceFlow(final String sessionToken) {
+                startNativeGithubDeviceFlow(sessionToken);
+            }
+
+            @android.webkit.JavascriptInterface
+            public void cancelGithubDeviceFlow() {
+                cancelNativeGithubDeviceFlow();
+            }
+
+            @android.webkit.JavascriptInterface
+            public void openGithubVerificationUri(final String verificationUri) {
+                runOnUiThread(() -> openGithubVerification(verificationUri));
+            }
+
+            @android.webkit.JavascriptInterface
+            public String getAppVersionInfo() {
+                String versionName = getInstalledVersionName();
+                if (versionName.isEmpty()) versionName = "Android";
+                return versionName + " · " + getInstalledVersionCode();
+            }
         }, "GitBuildBridge");
 
         if (Build.VERSION.SDK_INT <= 28
@@ -197,6 +230,264 @@ public class MainActivity extends Activity {
             }
         }
         return false;
+    }
+
+    private void startNativeGithubDeviceFlow(String rawSessionToken) {
+        final String sessionToken = rawSessionToken == null ? "" : rawSessionToken.trim();
+        final int generation = githubFlowGeneration.incrementAndGet();
+        Future<?> previous = activeGithubFlow;
+        if (previous != null) previous.cancel(true);
+        if (sessionToken.isEmpty()) {
+            JSONObject event = new JSONObject();
+            try {
+                event.put("status", "error");
+                event.put("message", "انتهت جلسة التفعيل — أعد تفعيل التطبيق");
+            } catch (Exception ignored) { }
+            notifyGithubFlowUiForGeneration(generation, event);
+            return;
+        }
+        activeGithubFlow = githubExecutor.submit(() -> runNativeGithubDeviceFlow(sessionToken, generation));
+    }
+
+    private void cancelNativeGithubDeviceFlow() {
+        githubFlowGeneration.incrementAndGet();
+        Future<?> flow = activeGithubFlow;
+        if (flow != null) flow.cancel(true);
+        activeGithubFlow = null;
+    }
+
+    private boolean isGithubFlowCurrent(int generation) {
+        return !Thread.currentThread().isInterrupted()
+                && githubFlowGeneration.get() == generation;
+    }
+
+    private void runNativeGithubDeviceFlow(String sessionToken, int generation) {
+        try {
+            JSONObject device = postFormJson(GITHUB_DEVICE_CODE_URL,
+                    "client_id=" + formEncode(GITHUB_OAUTH_CLIENT_ID)
+                            + "&scope=" + formEncode("repo workflow"), null);
+            int httpStatus = device.optInt("_httpStatus", 0);
+            String deviceCode = device.optString("device_code", "");
+            String userCode = device.optString("user_code", "");
+            String verificationUri = safeGithubVerificationUri(device.optString(
+                    "verification_uri", "https://github.com/login/device"));
+            int interval = Math.max(1, device.optInt("interval", 5));
+            int expiresIn = Math.max(1, device.optInt("expires_in", 900));
+            if (httpStatus < 200 || httpStatus >= 300 || deviceCode.isEmpty() || userCode.isEmpty()) {
+                String error = device.optString("error_description",
+                        device.optString("error", "تعذّر بدء تفويض GitHub (HTTP " + httpStatus + ")"));
+                throw new IOException(error);
+            }
+            if (!isGithubFlowCurrent(generation)) return;
+
+            JSONObject codeEvent = new JSONObject();
+            codeEvent.put("status", "device_code");
+            codeEvent.put("userCode", userCode);
+            codeEvent.put("verificationUri", verificationUri);
+            codeEvent.put("interval", interval);
+            codeEvent.put("expiresIn", expiresIn);
+            notifyGithubFlowUiForGeneration(generation, codeEvent);
+
+            long expiresAt = System.currentTimeMillis() + (long) expiresIn * 1000L;
+            while (isGithubFlowCurrent(generation) && System.currentTimeMillis() < expiresAt) {
+                Thread.sleep((long) interval * 1000L);
+                if (!isGithubFlowCurrent(generation)) return;
+
+                JSONObject result;
+                try {
+                    String pollBody = "client_id=" + formEncode(GITHUB_OAUTH_CLIENT_ID)
+                            + "&device_code=" + formEncode(deviceCode)
+                            + "&grant_type=" + formEncode("urn:ietf:params:oauth:grant-type:device_code");
+                    result = postFormJson(GITHUB_ACCESS_TOKEN_URL, pollBody, null);
+                } catch (IOException networkError) {
+                    if (!isGithubFlowCurrent(generation)) return;
+                    notifyGithubPending(generation, "تعذّر الاتصال مؤقتًا؛ ستتم إعادة المحاولة وفق الفاصل المحدد من GitHub");
+                    continue;
+                }
+
+                if (!isGithubFlowCurrent(generation)) return;
+                String oauthError = result.optString("error", "");
+                if ("authorization_pending".equals(oauthError)) {
+                    notifyGithubPending(generation, "بانتظار موافقتك في GitHub…");
+                    continue;
+                }
+                if ("slow_down".equals(oauthError)) {
+                    interval += 5;
+                    notifyGithubPending(generation, "طلب GitHub إبطاء الاستطلاع؛ الفاصل الجديد " + interval + " ثانية");
+                    continue;
+                }
+                if ("access_denied".equals(oauthError)) {
+                    notifyGithubFlowError(generation, "رفضت تفويض GitHub");
+                    return;
+                }
+                if ("expired_token".equals(oauthError)) {
+                    notifyGithubFlowError(generation, "انتهت مدة رمز GitHub — ابدأ الربط من جديد");
+                    return;
+                }
+
+                String accessToken = result.optString("access_token", "");
+                int pollStatus = result.optInt("_httpStatus", 0);
+                if (pollStatus < 200 || pollStatus >= 300 || accessToken.isEmpty()) {
+                    String error = result.optString("error_description",
+                            result.optString("error", "لم يكتمل تفويض GitHub (HTTP " + pollStatus + ")"));
+                    notifyGithubFlowError(generation, error);
+                    return;
+                }
+                if (!isGithubFlowCurrent(generation)) return;
+
+                JSONObject connected = postGithubTokenToWorker(accessToken, sessionToken);
+                int connectStatus = connected.optInt("_httpStatus", 0);
+                JSONObject account = connected.optJSONObject("account");
+                String login = account == null ? "" : account.optString("login", "");
+                if (connectStatus >= 200 && connectStatus < 300
+                        && connected.optBoolean("ok", false) && !login.isEmpty()) {
+                    JSONObject event = new JSONObject();
+                    event.put("status", "connected");
+                    JSONObject accountEvent = new JSONObject();
+                    accountEvent.put("login", login);
+                    event.put("account", accountEvent);
+                    notifyGithubFlowUiForGeneration(generation, event);
+                } else {
+                    String error = connected.optString("error", "تعذّر حفظ ربط GitHub في خادم التفعيل");
+                    notifyGithubFlowError(generation, error);
+                }
+                return;
+            }
+            notifyGithubFlowError(generation, "انتهت مدة رمز GitHub — ابدأ الربط من جديد");
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        } catch (Exception error) {
+            notifyGithubFlowError(generation,
+                    error.getMessage() == null ? "تعذّر إكمال ربط GitHub" : error.getMessage());
+        }
+    }
+
+    private JSONObject postGithubTokenToWorker(String accessToken, String sessionToken) throws IOException {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(GITHUB_CONNECT_URL).openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(20000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            connection.setRequestProperty("Authorization", "Bearer " + sessionToken);
+            connection.setRequestProperty("User-Agent", "GitBuild-Android");
+            JSONObject requestBody = new JSONObject();
+            requestBody.put("access_token", accessToken);
+            byte[] payload = requestBody.toString().getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(payload.length);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(payload);
+            }
+            return readJsonResponse(connection);
+        } catch (org.json.JSONException error) {
+            throw new IOException("تعذّر تجهيز طلب ربط GitHub", error);
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private JSONObject postFormJson(String rawUrl, String formBody, String bearerToken) throws IOException {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(rawUrl).openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(20000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+            connection.setRequestProperty("User-Agent", "GitBuild-Android");
+            if (bearerToken != null && !bearerToken.isEmpty()) {
+                connection.setRequestProperty("Authorization", "Bearer " + bearerToken);
+            }
+            byte[] payload = formBody.getBytes(StandardCharsets.UTF_8);
+            connection.setFixedLengthStreamingMode(payload.length);
+            try (OutputStream output = connection.getOutputStream()) {
+                output.write(payload);
+            }
+            return readJsonResponse(connection);
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private JSONObject readJsonResponse(HttpURLConnection connection) throws IOException {
+        int status = connection.getResponseCode();
+        InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+        StringBuilder responseText = new StringBuilder();
+        if (stream != null) {
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) responseText.append(line);
+            }
+        }
+        try {
+            JSONObject response = responseText.length() == 0
+                    ? new JSONObject() : new JSONObject(responseText.toString());
+            response.put("_httpStatus", status);
+            return response;
+        } catch (org.json.JSONException error) {
+            throw new IOException("استجابة JSON غير صالحة (HTTP " + status + ")", error);
+        }
+    }
+
+    private String formEncode(String value) throws IOException {
+        return URLEncoder.encode(value, "UTF-8");
+    }
+
+    private String safeGithubVerificationUri(String rawUri) {
+        try {
+            Uri uri = Uri.parse(rawUri);
+            if ("https".equalsIgnoreCase(uri.getScheme())
+                    && "github.com".equalsIgnoreCase(uri.getHost())
+                    && "/login/device".equals(uri.getPath())) {
+                return uri.toString();
+            }
+        } catch (Exception ignored) { }
+        return "https://github.com/login/device";
+    }
+
+    private void openGithubVerification(String rawUri) {
+        String safeUri = safeGithubVerificationUri(rawUri);
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(safeUri)));
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "تعذّر فتح صفحة GitHub — افتح github.com/login/device يدويًا", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void notifyGithubPending(int generation, String message) {
+        if (!isGithubFlowCurrent(generation)) return;
+        JSONObject event = new JSONObject();
+        try {
+            event.put("status", "pending");
+            event.put("message", message);
+        } catch (Exception ignored) { }
+        notifyGithubFlowUiForGeneration(generation, event);
+    }
+
+    private void notifyGithubFlowError(int generation, String message) {
+        if (!isGithubFlowCurrent(generation)) return;
+        JSONObject event = new JSONObject();
+        try {
+            event.put("status", "error");
+            event.put("message", message);
+        } catch (Exception ignored) { }
+        notifyGithubFlowUiForGeneration(generation, event);
+    }
+
+    private void notifyGithubFlowUiForGeneration(int generation, JSONObject event) {
+        if (githubFlowGeneration.get() != generation) return;
+        final String quoted = JSONObject.quote(event.toString());
+        runOnUiThread(() -> {
+            if (web == null || githubFlowGeneration.get() != generation) return;
+            String javascript = "if(window.__gitBuildGithubFlow){window.__gitBuildGithubFlow(JSON.parse(" + quoted + "));}";
+            web.evaluateJavascript(javascript, null);
+        });
     }
 
     /** يلتقط روابط blob التي ينشئها التطبيق ويحوّلها إلى ملف محفوظ في التنزيلات. */
@@ -618,7 +909,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        cancelNativeGithubDeviceFlow();
         updateExecutor.shutdownNow();
+        githubExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         if (web != null) {
             web.destroy();

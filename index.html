@@ -271,7 +271,7 @@
   /* upload page spacing = settings rows exactly (.setrow: padding 20px 16px · gap 12px) — no larger values */
   #page-home .appbar{margin-bottom:12px}
   #page-home .sec-title{margin:12px 2px 12px}
-  #page-home .dropzone,#page-home .filechip,#page-home .iconpick{padding:20px 16px;gap:12px}
+  #page-home .dropzone,#page-home .filechip{padding:20px 16px;gap:12px}
 
   .dropzone{
     padding:20px 16px;text-align:center;cursor:pointer;position:relative;overflow:hidden;
@@ -404,7 +404,7 @@
     background:linear-gradient(145deg,#C9962E,#E9BE5A);
     border:1px solid rgba(255,255,255,.25);box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
   }
-  .appic img,.icon-preview img,.widget-mock .w-ic img{width:100%;height:100%;object-fit:cover;display:block}
+  .appic img{width:100%;height:100%;object-fit:cover;display:block}
   .appcard b{display:block;font-size:16px}
   .appcard span{font-size:12.5px;color:var(--ink-2);font-family:"IBM Plex Mono",monospace;direction:ltr;display:block;text-align:end}
   .appcard .badge{margin-inline-start:auto;flex:none;font-size:11.5px;color:var(--gold-txt);background:rgba(201,150,46,.14);border:1px solid rgba(201,150,46,.35);padding:6px 10px;border-radius:999px;font-family:inherit}
@@ -426,6 +426,25 @@
   .proj .st2{margin-inline-start:auto;flex:none;font-size:11.5px;padding:6px 10px;border-radius:999px}
   .st-ok{color:var(--gold-txt);background:rgba(201,150,46,.13);border:1px solid rgba(201,150,46,.3)}
   .st-run{color:var(--gold-txt);background:rgba(210,153,34,.12);border:1px solid rgba(210,153,34,.3)}
+
+  /* local APK editor */
+  .apk-workspace[hidden]{display:none}
+  .apk-file-list{display:grid;gap:8px;margin:12px 0;max-height:330px;overflow:auto;scrollbar-width:thin}
+  .apk-file-row{padding:12px;border-radius:16px;border:1px solid var(--line);background:var(--soft-bg);display:grid;gap:9px}
+  .apk-file-name{font:500 12px/1.6 "IBM Plex Mono",monospace;direction:ltr;text-align:left;overflow-wrap:anywhere;min-width:0}
+  .apk-file-meta{font-size:11.5px;color:var(--ink-2);margin-top:2px}
+  .apk-file-actions{display:flex;gap:7px}
+  .apk-file-actions .mini-btn{min-height:38px}
+  .apk-search{width:100%;padding:0 14px;background:transparent;border:0;color:var(--ink);font:inherit;outline:0}
+  .apk-editor-veil{position:absolute;inset:0;z-index:54;background:rgba(2,4,6,.62);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);display:none}
+  .apk-editor-veil.open{display:block}
+  .apk-editor-sheet{position:absolute;left:10px;right:10px;top:50%;transform:translateY(-50%);z-index:55;border-radius:26px;padding:18px;background:var(--sheet-bg);border:1px solid var(--bar-brd);box-shadow:var(--bar-shadow);display:none}
+  .apk-editor-sheet.open{display:block;animation:pageIn .3s cubic-bezier(.22,1,.36,1)}
+  .apk-editor-sheet h3{margin:0 0 5px;font-size:17px}
+  .apk-editor-sheet p{margin:0 0 10px;color:var(--ink-2);font-size:12px;direction:ltr;text-align:left;overflow-wrap:anywhere}
+  .apk-editor-text{width:100%;height:min(45vh,360px);min-height:180px;padding:12px;border-radius:14px;border:1px solid var(--soft-brd);background:var(--soft-bg);color:var(--ink);font:12px/1.6 "IBM Plex Mono",monospace;direction:ltr;text-align:left;resize:vertical;white-space:pre;overflow:auto}
+  .apk-editor-sheet .row2{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+  .apk-editor-sheet .row2 .btn{min-height:46px;border-radius:14px;font-size:14px}
 
   /* settings */
   .setrow{display:flex;align-items:center;gap:12px;padding:20px 16px;width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font:inherit;text-align:start}
@@ -502,20 +521,6 @@
   }
   .avatar-plus:active{transform:scale(.9)}
 
-  /* app icon picker (upload page) */
-  .iconpick{display:flex;align-items:center;gap:12px;padding:20px 16px}
-  .icon-preview{
-    width:56px;height:56px;min-height:56px;border-radius:16px;flex:none;display:grid;place-items:center;color:#2e2103;overflow:hidden;cursor:pointer;padding:0;
-    background:linear-gradient(145deg,#C9962E,#E9BE5A);background-size:cover;background-position:center;
-    border:1px solid rgba(255,255,255,.25);box-shadow:inset 0 1px 0 rgba(255,255,255,.35);
-  }
-  .icon-preview:active{transform:scale(.94)}
-  .iconpick b{display:block;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:165px;direction:ltr;text-align:end}
-  .iconpick .meta{display:block;font-size:12px;color:var(--ink-2);margin-top:2px;line-height:1.7}
-  .iconpick .mini-btn{flex:none}
-  .icon-remove{flex:none;width:34px;height:34px;min-height:34px;border-radius:11px;border:1px solid var(--soft-brd);background:var(--soft-bg);color:var(--ink-2);display:none;place-items:center;padding:0}
-  .icon-remove.show{display:grid}
-
   /* repository list and sharing */
   .card-actions{display:flex;gap:8px;margin-top:11px}
   .mini-btn{
@@ -537,22 +542,6 @@
   .sign-note .sic3{width:36px;height:36px;border-radius:11px;flex:none;display:grid;place-items:center;background:rgba(201,150,46,.14);border:1px solid rgba(201,150,46,.3);color:var(--gold-txt)}
   .dl-note{display:none;align-items:center;justify-content:center;gap:7px;margin-top:10px;font-size:12.5px;color:var(--gold-txt);font-weight:600}
   .dl-note.show{display:flex}
-
-  /* home-screen widget mock */
-  .widget-mock{
-    margin-top:4px;border-radius:24px;padding:15px 16px;color:#eef2f6;
-    background:linear-gradient(150deg,#232b36,#12161d);
-    border:1px solid rgba(255,255,255,.12);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 18px 34px -16px rgba(0,0,0,.5);
-  }
-  .widget-mock .w-head{display:flex;align-items:center;gap:10px}
-  .widget-mock .w-ic{width:38px;height:38px;border-radius:11px;flex:none;display:grid;place-items:center;color:#2e2103;background:linear-gradient(150deg,#E9BE5A,#C9962E);overflow:hidden;padding:0}
-  .widget-mock b{font-size:14px;display:block}
-  .widget-mock .w-head span{font-size:11.5px;color:#9aa7b4}
-  .widget-mock .w-status{margin-inline-start:auto;flex:none;display:flex;align-items:center;gap:6px;font-size:11.5px;color:#E9BE5A}
-  .widget-mock .w-status::before{content:"";width:7px;height:7px;border-radius:50%;background:#E9BE5A}
-  .widget-mock .w-body{margin-top:11px;font-size:12.5px;color:#c6d0da;display:flex;justify-content:space-between;gap:10px}
-  .widget-mock .w-body b{font-family:"IBM Plex Mono",monospace;direction:ltr;font-size:12.5px;color:#eef2f6}
 
   /* system-style notification */
   .notif{
@@ -597,7 +586,6 @@
   .update-veil{z-index:52}
   .update-sheet{z-index:53}
   #appUpdateRow[hidden]{display:none}
-  html:not(.native-app) #appUpdateRow{display:none}
   .update-summary{margin:12px 0;padding:14px 15px;border-radius:18px;background:var(--soft-bg);border:1px solid var(--soft-brd)}
   .update-summary b{display:block;font-size:14px}
   .update-summary p{margin:6px 0 0;color:var(--ink-2);font-size:12.5px;line-height:1.8}
@@ -644,18 +632,11 @@
   .activate-err.show{display:flex}
   .activate-note{display:flex;gap:10px;align-items:flex-start;padding:13px 15px;margin-top:16px;font-size:12.5px;line-height:1.9;color:var(--ink-2);text-align:start}
   .activate-note .sic3{width:34px;height:34px;border-radius:10px;flex:none;display:grid;place-items:center;background:rgba(201,150,46,.14);border:1px solid rgba(201,150,46,.3);color:var(--gold-txt)}
-  /* activation codes in settings */
-  .code-row{display:flex;align-items:center;gap:11px;padding:13px 16px;border-bottom:1px solid var(--line)}
-  .code-row:last-child{border-bottom:0}
-  .code-row .cmeta{flex:1;min-width:0}
-  .code-row .cmeta b{font-family:"IBM Plex Mono",monospace;direction:ltr;display:block;text-align:end;font-size:13.5px;letter-spacing:.05em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .code-row .cmeta span{font-size:12px;color:var(--ink-2);display:block;margin-top:2px}
   .code-pill{flex:none;font-size:11px;font-weight:700;padding:5px 9px;border-radius:999px}
   .pill-free{color:#128a3e;background:rgba(18,138,62,.12);border:1px solid rgba(18,138,62,.3)}
   .pill-used{color:var(--gold-txt);background:rgba(201,150,46,.13);border:1px solid rgba(201,150,46,.35)}
   .pill-revoked{color:var(--danger);background:rgba(207,63,58,.09);border:1px solid rgba(207,63,58,.35)}
   .screen.dark .pill-free{color:#4ade80}
-  .code-icon-btn{flex:none;width:36px;height:36px;min-height:36px;border-radius:11px;border:1px solid var(--soft-brd);background:var(--soft-bg);color:var(--ink-2);display:grid;place-items:center;padding:0}
   .device-row{display:flex;align-items:center;gap:11px;padding:19px 16px;border-bottom:1px solid var(--line)}
   .device-row:last-child{border-bottom:0}
   .device-row .cmeta{flex:1;min-width:0}
@@ -663,13 +644,7 @@
   .device-row .cmeta span{font-family:"IBM Plex Mono",monospace;direction:ltr;display:block;text-align:end;font-size:12px;color:var(--ink-2);margin-top:3px;letter-spacing:.04em}
   .device-row .dev-btn{flex:none;padding:0 13px}
   .device-row .dev-btn.off{border-color:rgba(207,63,58,.45);background:rgba(207,63,58,.08);color:var(--danger)}
-  .protected-badge{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;font-weight:600;color:var(--gold-txt);background:rgba(201,150,46,.12);border:1px solid rgba(201,150,46,.35);padding:6px 11px;border-radius:999px}
-
-  /* security log + owner gate */
-  .log-row{display:flex;gap:10px;align-items:flex-start;padding:13px 16px;border-bottom:1px solid var(--line);font-size:13px}
-  .log-row:last-child{border-bottom:0}
-  .log-row .lt{flex:none;font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--ink-3);direction:ltr;padding-top:3px}
-  .log-row .lx{flex:1;line-height:1.85}
+  /* owner gate and code input */
   .code-input{
     width:100%;background:var(--soft-bg);border:1px solid var(--soft-brd);border-radius:14px;padding:0 14px;min-height:52px;
     font-family:"IBM Plex Mono",monospace;font-size:17px;font-weight:600;letter-spacing:.12em;direction:ltr;text-align:center;
@@ -677,7 +652,7 @@
   }
   .code-input::placeholder{color:var(--ink-3);font-weight:400;letter-spacing:.08em}
 
-  /* server verification + obfuscation */
+  /* server verification */
   .verify-card{margin-top:14px;padding:4px 16px}
   .v-row{display:flex;align-items:center;gap:11px;padding:11px 0;border-bottom:1px solid var(--line)}
   .v-row:last-child{border-bottom:0}
@@ -803,7 +778,7 @@
                 </li>
                 <li>
                   <span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
-                  <div>رمز GitHub يبقى مشفّرًا في Cloudflare Worker ولا يصل إلى التطبيق</div>
+                  <div>يُرسل Android الرمز مباشرةً إلى Worker لتخزينه مشفّرًا، ولا يصل إلى واجهة الويب</div>
                 </li>
               </ul>
             </div>
@@ -875,22 +850,6 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
                 خاص
               </button>
-            </div>
-
-            <h3 class="sec-title">أيقونة التطبيق <small>تظهر على شاشة الهاتف بعد التثبيت</small></h3>
-            <div class="glass-soft iconpick">
-              <button class="icon-preview" id="iconPreview" type="button" aria-label="إضافة أيقونة التطبيق">
-                <img src="docs/icon.png" alt="" />
-              </button>
-              <div style="flex:1;min-width:0">
-                <b id="iconName">الأيقونة الافتراضية</b>
-                <span class="meta" id="iconMeta">اختر صورة مربعة لتكون أيقونة تطبيقك</span>
-              </div>
-              <button type="button" class="mini-btn" id="btnPickIcon">إضافة أيقونة</button>
-              <button type="button" class="icon-remove" id="btnRemoveIcon" aria-label="حذف الأيقونة المختارة">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-              </button>
-              <input type="file" id="iconInput" accept="image/*" hidden aria-label="اختيار أيقونة التطبيق" />
             </div>
 
             <div style="height:12px"></div>
@@ -1096,112 +1055,75 @@
             <div id="storeList"></div>
           </section>
 
-          <!-- ===== PAGE: APK tools ===== -->
-          <section class="page" id="page-apk" aria-label="ملفات APK">
+          <!-- ===== PAGE: local APK editor ===== -->
+          <section class="page" id="page-apk" aria-label="محرر APK محلي">
             <div class="appbar">
-              <h3 style="margin:0;font-size:20px">ملفات APK</h3>
+              <h3 style="margin:0;font-size:20px">محرر APK</h3>
             </div>
-            <div class="glass-soft sign-note" style="margin-top:0">
-              <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span>
-              <div>لا يفك التطبيق APK ولا يعيد توقيعه محليًا. ملف APK القابل للتثبيت يُنتَج من GitHub Actions بعد نجاح البناء؛ يمكن تنزيله من صفحة نتيجة البناء أو فتح سجل Actions للمستودع.</div>
+            <div class="glass-soft sign-note" style="margin-top:0;margin-bottom:14px">
+              <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></span>
+              <div>يعمل المحرر محليًا. يمكنه استبدال الملفات وتحرير النصوص فقط؛ لا يفك ترميز AndroidManifest أو resources. أي APK ناتج يُوقّع بمفتاح محلي جديد (v1)، لذلك لا يمكن تثبيته كتحديث فوق نسخة موقّعة بمفتاح مختلف.</div>
             </div>
-            <button class="btn btn-ghost" id="btnOpenProjectsForApk" type="button" style="margin-top:14px;min-height:50px">عرض مستودعات GitHub</button>
+            <div class="glass dropzone" id="apkDropzone" role="button" tabindex="0" aria-label="اختيار ملف APK للتحرير محليًا">
+              <input type="file" id="apkInput" accept=".apk,application/vnd.android.package-archive" aria-label="اختيار ملف APK" />
+              <div class="dz-ic">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/><path d="M5 3h5v5H5zM14 3h5v5h-5z"/></svg>
+              </div>
+              <b>اختر ملف APK لفك محتوياته محليًا</b>
+              <p>استبدل الملفات أو حرّر النصوص، ثم أعد تجميع الملف وتوقيعه بهذا الجهاز. الحد الحالي 32 MiB.</p>
+            </div>
+            <div class="apk-workspace" id="apkWorkspace" hidden>
+              <div class="glass-soft sign-note" style="margin-top:14px">
+                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>
+                <div style="min-width:0"><b id="apkFileName" style="display:block;direction:ltr;text-align:left;overflow-wrap:anywhere">—</b><span id="apkFileMeta">جارٍ قراءة ملف APK</span></div>
+              </div>
+              <button class="mini-btn neutral" id="btnApkChooseAnother" type="button" style="margin-top:10px;width:100%">اختيار APK آخر</button>
+              <input type="file" id="apkReplaceInput" accept="*/*" hidden aria-label="استبدال ملف داخل APK" />
+              <div class="glass field" style="margin-top:12px;padding:0 12px">
+                <input class="apk-search" id="apkSearch" type="search" placeholder="ابحث في مسارات الملفات" aria-label="البحث في ملفات APK" />
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 3px 7px;font-size:12px;color:var(--ink-2)">
+                <span id="apkFileCount">—</span>
+                <span id="apkEditCount">لا تعديلات</span>
+              </div>
+              <div class="glass-soft" style="padding:10px 12px;border-radius:18px">
+                <div class="apk-file-list" id="apkFileList" aria-live="polite"></div>
+              </div>
+              <button class="btn btn-gold" id="btnApkBuild" type="button" disabled style="margin-top:14px">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6 4 4 6-8"/><path d="M15 7h5v5"/><path d="M4 21h16"/></svg>
+                إعادة التجميع والتوقيع
+              </button>
+              <div class="glass-soft sign-note" style="margin-top:10px">
+                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+                <div id="apkBuildStatus">يُوقّع الناتج بتوقيع v1 ومفتاح RSA محلي محفوظ في مساحة التطبيق؛ لا تحتفظ الأداة بمفتاح توقيع المطوّر الأصلي.</div>
+              </div>
+            </div>
           </section>
 
           <!-- ===== PAGE: settings ===== -->
           <section class="page" id="page-settings" aria-label="الإعدادات">
             <div class="appbar"><h3 style="margin:0;font-size:20px">الإعدادات</h3></div>
             <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
-              <div class="setrow">
+              <button class="setrow" id="githubSettingsRow" type="button">
                 <span class="sic3"><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 1.28 1.06.78.57 1.57 1.57 3.17 0 1.08-.01 1.95-.01 2.22 0 .3.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg></span>
                 <div><b>حساب GitHub</b><span id="githubSettingsAccount">غير مرتبط</span></div>
                 <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></span>
-              </div>
-              <div class="setrow" style="cursor:default">
-                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3"/><path d="M16 5l3 3"/></svg></span>
-                <div><b>توقيع الـ APK</b><span>إصدار Release بمفتاح ثابت محفوظ في GitHub Secrets</span></div>
-                <span class="code-pill pill-free">مستقر</span>
-              </div>
-              <button class="setrow" id="appUpdateRow" type="button">
-                <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5"/><path d="M4.9 16a8 8 0 0 0 13.8 2.1L20 16"/><path d="M4 17v-5h5"/><path d="M19.1 8A8 8 0 0 0 5.3 5.9L4 8"/></svg></span>
-                <div><b>تحديث التطبيق</b><span id="appUpdateStatusText">يفحص GitHub عند فتح التطبيق</span></div>
-                <span class="code-pill pill-free" id="appUpdateBadge">تلقائي</span>
-              </button>
-              <button class="setrow" type="button" id="btnTheme" role="switch" aria-checked="false">
-                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></span>
-                <div><b>المظهر الداكن</b></div>
-                <span class="switch" aria-hidden="true"><i></i></span>
               </button>
               <button class="setrow" type="button" id="btnSound" role="switch" aria-checked="true">
                 <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.6 5.4a9 9 0 0 1 0 13.2"/></svg></span>
-                <div><b>صوت النقر</b><span>صوت عند الضغط على الأزرار</span></div>
+                <div><b>صوت النقر</b><span>مفعّل</span></div>
                 <span class="switch snd on" aria-hidden="true"><i></i></span>
               </button>
-            </div>
-
-            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px;margin-top:12px">
-              <div class="setrow" style="cursor:default">
-                <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span>
-                <div><b>حالة التفعيل</b><span id="activationStatusText">مفعّل على هذا الجهاز · GB-DEV-A3F9-7K2</span></div>
-                <span class="code-pill pill-revoked" id="activationRolePill">غير مفعّل</span>
-              </div>
-            </div>
-
-            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px;margin-top:14px">
-              <div class="setrow" style="cursor:default">
-                <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 13.5v2"/></svg></span>
-                <div><b>حماية الوصول</b><span>GitHub OAuth ورموز الوصول تُدار عبر Cloudflare Worker بعد ضبطه؛ لا يوضع GitHub token داخل APK</span></div>
-                <span class="code-pill pill-revoked">بعد النشر</span>
-              </div>
-            </div>
-
-            <h3 class="sec-title">مستودعات GitHub <small>من الحساب المرتبط</small></h3>
-            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
-              <button class="setrow" type="button" id="btnRefreshRepos">
-                <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></span>
-                <div><b>تحديث القائمة</b><span>قراءة المستودعات مباشرة من GitHub API</span></div>
-                <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></span>
+              <button class="setrow" type="button" id="btnTheme" role="switch" aria-checked="false">
+                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></span>
+                <div><b>المظهر</b><span id="themeState">فاتح</span></div>
+                <span class="switch" aria-hidden="true"><i></i></span>
               </button>
-              <div class="setrow" style="cursor:default">
-                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span>
-                <div><b>المستودعات في GitHub</b><span id="backupCountText">اربط حساب GitHub لعرض مستودعاتك الفعلية</span></div>
-                <span class="code-pill pill-free" id="backupPill">مفعّل</span>
-              </div>
-              <div class="setrow" style="cursor:default">
-                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></span>
-                <div><b>آخر تحديث للقائمة</b><span id="backupSyncText">—</span></div>
-              </div>
-              <button class="setrow" type="button" id="btnRestoreProjects">
-                <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg></span>
-                <div><b>تحميل المستودعات</b><span>قراءة أحدث قائمة مباشرة من GitHub API</span></div>
-                <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></span>
+              <button class="setrow" id="appUpdateRow" type="button">
+                <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5"/><path d="M4.9 16a8 8 0 0 0 13.8 2.1L20 16"/><path d="M4 17v-5h5"/><path d="M19.1 8A8 8 0 0 0 5.3 5.9L4 8"/></svg></span>
+                <div><b>تحديث التطبيق</b><span id="appCurrentVersion">النسخة الحالية · —</span><span id="appUpdateStatusText">يفحص GitHub عند فتح التطبيق</span></div>
+                <span class="code-pill pill-free" id="appUpdateBadge">تلقائي</span>
               </button>
-            </div>
-            <div class="glass-soft sign-note">
-              <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span>
-              <div>المستودعات تبقى في حساب GitHub. ملفات APK الناتجة محفوظة كـ Actions Artifacts لمدة 30 يومًا بحسب إعداد workflow الحالي.</div>
-            </div>
-
-            <div id="ownerSettings" hidden style="margin-top:14px">
-              <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
-                <button class="setrow" type="button" id="btnOwnerSettings">
-                  <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span>
-                  <div><b>إعدادات المالك</b></div>
-                  <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></span>
-                </button>
-              </div>
-            </div>
-
-            <h3 class="sec-title">معاينة شكل الودجت</h3>
-            <div class="widget-mock" aria-label="معاينة شكلية فقط للودجت">
-              <div class="w-head">
-                <span class="w-ic"><img src="docs/icon.png" alt="" /></span>
-                <div><b>GitBuild · معاينة</b><span>ليست ودجت Android حقيقية</span></div>
-                <span class="w-status" id="widgetStatus">لا يوجد بناء</span>
-              </div>
-              <div class="w-body"><span>آخر تطبيق</span><b id="widgetRepo">—</b></div>
-            </div>
-            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px;margin-top:16px">
               <button class="setrow" type="button" id="btnDisconnect" style="color:var(--danger)">
                 <span class="sic3" style="color:var(--danger)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></span>
                 <div><b>فصل الحساب</b></div>
@@ -1217,64 +1139,14 @@
               </button>
               <h3 style="margin:0;font-size:20px">إعدادات المالك</h3>
             </div>
-
-            <div class="glass" style="padding:16px;border-radius:22px">
-              <b style="font-size:14.5px;display:block;margin-bottom:10px">أكواد التفعيل عبر Cloudflare</b>
-              <div style="font-size:12.5px;line-height:1.8;color:var(--ink-2)">إنشاء وإلغاء الأكواد من واجهة المالك غير مفعّل بعد؛ استخدم الأداة الآمنة في cloudflare/scripts وأضف HMAC إلى KV.</div>
-            </div>
-
-            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px;margin-top:14px">
-              <div class="setrow" aria-disabled="true" style="cursor:default">
-                <span class="sic3" style="color:var(--danger)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M18.4 6.6a8.5 8.5 0 1 1-12.8 0"/></svg></span>
-                <div><b>مفتاح الإيقاف العام</b><span>غير موصول بالخادم — لا يغيّر التفعيل الفعلي</span></div>
-                <span class="code-pill pill-revoked">غير متاح</span>
-              </div>
-            </div>
-
-            <h3 class="sec-title">حماية المستودع</h3>
-            <div class="glass" style="padding:4px 16px;border-radius:22px">
-              <div class="v-row done">
-                <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
-                <div style="flex:1;min-width:0"><b>بوابة GitHub Worker</b><span class="sub">يتطلب نشر Cloudflare Worker وإضافة أسراره قبل أن يصبح التفعيل والربط الفعلي متاحين</span></div>
-                <span class="code-pill pill-revoked">يحتاج إعدادًا</span>
-              </div>
-              <div class="v-row done">
-                <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.6-3.4 3.2-5.2 6.5-5.2 1.2 0 2.3.3 3.2.8"/><path d="m15.5 17.5 2 2 3.5-4"/></svg></span>
-                <div style="flex:1;min-width:0"><b>تطبيق GitHub</b><span class="sub">يُحفظ OAuth access token مشفّرًا في KV، وتُجرى عمليات المستودع عبر Worker فقط</span></div>
-                <span class="code-pill pill-revoked">بعد النشر</span>
-              </div>
-              <div class="v-row done">
-                <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3"/><path d="M16 5l3 3"/></svg></span>
-                <div style="flex:1;min-width:0"><b>توقيع Release</b><span class="sub">غير مهيأ؛ الناتج الحالي من workflow هو APK Debug. لا ترفع تطبيقًا إنتاجيًا قبل ضبط keystore خاص.</span></div>
-                <span class="code-pill pill-revoked">غير مهيأ</span>
-              </div>
-              <div class="v-row done">
-                <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 8 21"/><path d="m16 3-2 18"/><path d="M3.5 9h17"/><path d="M3.5 15h17"/></svg></span>
-                <div style="flex:1;min-width:0"><b>أكواد التفعيل في KV</b><span class="sub">بعد نشر Worker تُخزّن HMAC للكود ولا يوجد تحقق محلي داخل APK</span></div>
-                <span class="code-pill pill-revoked">بعد النشر</span>
-              </div>
-            </div>
-
-            <h3 class="sec-title">معرّف الجهاز الحالي</h3>
             <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
               <div id="devicesList"></div>
             </div>
-
-            <h3 class="sec-title">سجل محلي مؤقت</h3>
-            <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
-              <div id="secLogList"></div>
-              <div style="padding:12px 16px;font-size:12px;line-height:1.8;color:var(--ink-2)">هذا سجل محلي مؤقت للواجهة فقط، وليس سجل تدقيق محفوظًا في Cloudflare.</div>
+            <div class="glass" style="padding:16px;border-radius:22px;margin-top:14px">
+              <label for="ownerUserCodeInput" style="display:block;font-size:14px;font-weight:600;margin-bottom:10px">كود المستخدم</label>
+              <input id="ownerUserCodeInput" class="code-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="GB-••••-••" aria-label="كود المستخدم الجديد" />
+              <button class="btn btn-gold" id="btnChangeUserCode" type="button" style="margin-top:11px;min-height:48px;font-size:14px">تغيير كود المستخدم</button>
             </div>
-
-            <div class="glass-soft sign-note" aria-disabled="true" style="margin-top:16px">
-              <span class="sic3" style="color:var(--danger)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg></span>
-              <div>إدارة الأجهزة الأخرى غير موصولة بـ Cloudflare Worker بعد؛ القائمة تعرض معرّف WebView الحالي فقط.</div>
-            </div>
-
-            <button class="btn btn-ghost" id="btnLockNow" type="button" style="margin-top:12px;min-height:50px;font-size:14.5px">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-              قفل التطبيق الآن
-            </button>
           </section>
         </div>
 
@@ -1312,9 +1184,9 @@
           <div class="grab" aria-hidden="true"></div>
           <div class="gh-head">
             <span class="avatar avatar-photo" aria-hidden="true">GH</span>
-            <div><h3>ربط حساب GitHub الحقيقي</h3><p>github.com · Device Flow · عبر خادم آمن</p></div>
+            <div><h3>ربط حساب GitHub الحقيقي</h3><p>github.com · Device Flow أصلي على Android</p></div>
           </div>
-          <p style="margin:12px 0;font-size:13px;line-height:1.8;color:var(--ink-2)">سيُطلب منك إدخال رمز مؤقت في GitHub والموافقة على الصلاحيات. رمز الوصول يبقى مشفّرًا في الخادم ولا يُرسل إلى التطبيق.</p>
+          <p style="margin:12px 0;font-size:13px;line-height:1.8;color:var(--ink-2)">سيُطلب منك إدخال رمز مؤقت في GitHub والموافقة على الصلاحيات. يرسل Android رمز الوصول مباشرةً إلى Worker ليُخزّن مشفّرًا دون كشفه لواجهة الويب.</p>
           <div id="githubAuthPanel" hidden style="margin:12px 0;padding:16px;border-radius:18px;background:var(--soft-bg);border:1px solid var(--soft-brd);text-align:center">
             <div style="font-size:12px;color:var(--ink-2);margin-bottom:8px">أدخل هذا الرمز في صفحة GitHub</div>
             <b id="githubUserCode" style="display:block;font:700 24px 'IBM Plex Mono',monospace;direction:ltr;letter-spacing:2px"></b>
@@ -1343,6 +1215,18 @@
           <div class="row2" style="margin-top:14px">
             <button class="btn btn-ghost" id="btnUpdateLater" type="button">لاحقًا</button>
             <button class="btn btn-gold" id="btnDownloadUpdate" type="button">تنزيل التحديث</button>
+          </div>
+        </div>
+
+        <!-- محرر ملفات APK النصية -->
+        <div class="apk-editor-veil" id="apkEditorVeil"></div>
+        <div class="apk-editor-sheet" id="apkEditorSheet" role="dialog" aria-modal="true" aria-labelledby="apkEditorTitle">
+          <h3 id="apkEditorTitle">تحرير ملف نصي</h3>
+          <p id="apkEditorPath"></p>
+          <textarea class="apk-editor-text" id="apkEditorText" spellcheck="false" aria-label="محتوى الملف النصي"></textarea>
+          <div class="row2">
+            <button class="btn btn-ghost" id="btnApkEditorCancel" type="button">إلغاء</button>
+            <button class="btn btn-gold" id="btnApkEditorSave" type="button">حفظ التغيير</button>
           </div>
         </div>
 
@@ -1383,7 +1267,9 @@
   </section>
 </main>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/forge.min.js"></script>
+<script src="vendor/apk-editor.js"></script>
 <script>
 (function(){
   "use strict";
@@ -1465,7 +1351,7 @@
     var t = e.target && e.target.closest ? e.target.closest("button, [role='button'], .dropzone") : null;
     if(!t || t.disabled) return;
     var kind = "tap";
-    if(t.closest(".tabbar") || t.closest(".segmented") || t.id === "fileRemove" || t.id === "btnRemoveIcon") kind = "soft";
+    if(t.closest(".tabbar") || t.closest(".segmented") || t.id === "fileRemove") kind = "soft";
     else if(t.closest(".btn-gold")) kind = "go";
     playClick(kind);
   }, true);
@@ -1477,6 +1363,8 @@
       var sw = btnSound.querySelector(".switch");
       if(sw) sw.classList.toggle("on", soundOn);
       btnSound.setAttribute("aria-checked", soundOn ? "true" : "false");
+      var soundState = btnSound.querySelector("div span");
+      if(soundState) soundState.textContent = soundOn ? "مفعّل" : "متوقف";
       if(soundOn) playClick("tap");
       toast(soundOn ? "تم تشغيل صوت النقر" : "تم إيقاف صوت النقر");
     });
@@ -1511,46 +1399,10 @@
 
   /* ---------- activation lock ---------- */
   var activated = false;
-  var DEVICE_ID = gbDeviceId();
-  var activationIdLabel = $("#activationStatusText");
-  if(activationIdLabel) activationIdLabel.textContent = "غير مفعّل · " + DEVICE_ID;
-  /* لا توجد أكواد أو بصمات تحقق محلية داخل التطبيق. */
+  /* لا تُعرض معرّفات الأجهزة في واجهة المستخدم. */
   var sessionRole = null;
   function normCode(v){ return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
-  /* إظهار معرّف WebView الحالي فقط؛ لا توجد إدارة خادمية للأجهزة الأخرى. */
-  function renderDevices(){
-    var list = $("#devicesList");
-    if(!list) return;
-    list.innerHTML = "";
-    var row = document.createElement("div");
-    row.className = "device-row";
-    row.innerHTML = '<span class="sic3" style="width:38px;height:38px;border-radius:12px;flex:none;display:grid;place-items:center;background:var(--soft-bg);border:1px solid var(--soft-brd);color:var(--ink-2)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg></span>'
-      + '<div class="cmeta"><b>هذا الجهاز</b><span>' + esc(DEVICE_ID) + ' · معرّف WebView</span></div>'
-      + '<span class="code-pill ' + (activated ? "pill-free" : "pill-revoked") + '">' + (activated ? "مفعّل" : "غير مفعّل") + '</span>';
-    list.appendChild(row);
-  }
-  renderDevices();
-
-  /* ---------- security log (shown to the owner only) ---------- */
-  var secLog = [];
   function nowTime(){ var d = new Date(), h = d.getHours(), m = d.getMinutes(); return (h<10?"0":"")+h+":"+(m<10?"0":"")+m; }
-  function renderSecLog(){
-    var list = $("#secLogList");
-    if(!list) return;
-    list.innerHTML = "";
-    secLog.forEach(function(e){
-      var row = document.createElement("div");
-      row.className = "log-row";
-      row.innerHTML = '<span class="lt">' + esc(e.t) + '</span><span class="lx">' + esc(e.x) + '</span>';
-      list.appendChild(row);
-    });
-  }
-  function addSecEvent(x){
-    secLog.unshift({ t: nowTime(), x: x });
-    if(secLog.length > 12) secLog.pop();
-    renderSecLog();
-  }
-  renderSecLog();
 
   /* owner settings sit behind a second gate: the owner code must be re-entered
      even when the app is already open, so an unlocked phone alone is not enough */
@@ -1570,7 +1422,6 @@
     var sh = $("#ownerGateSheet");
     sh.classList.add("shake");
     setTimeout(function(){ sh.classList.remove("shake"); }, 450);
-    addSecEvent("محاولة فاشلة لفتح إعدادات المالك — كود غير صحيح");
   }
   function tryOwnerGate(){
     var inp = $("#ownerGateInput");
@@ -1580,13 +1431,11 @@
       if(res.ok && res.data.role === "owner"){
         window.__gbToken = res.data.token || window.__gbToken || null;
         closeOwnerGate();
-        addSecEvent("فتح المالك إعدادات المالك بعد التحقق من الخادم");
         showPage("page-owner");
+        loadOwnerDevices();
       } else ownerGateFail();
     }).catch(ownerGateFail);
   }
-  var btnOwnerSettings = $("#btnOwnerSettings");
-  if(btnOwnerSettings) btnOwnerSettings.addEventListener("click", openOwnerGate);
   var btnGateCancel = $("#btnGateCancel");
   if(btnGateCancel) btnGateCancel.addEventListener("click", closeOwnerGate);
   var btnGateOpen = $("#btnGateOpen");
@@ -1598,31 +1447,6 @@
   }
   var btnOwnerBack = $("#btnOwnerBack");
   if(btnOwnerBack) btnOwnerBack.addEventListener("click", function(){ showPage("page-settings"); });
-  /* owner code shows the owner settings; user code opens the app without them */
-  function applyRole(){
-    var owner = sessionRole === "owner";
-    var os = $("#ownerSettings");
-    if(os) os.hidden = !owner;
-    var pill = $("#activationRolePill");
-    if(pill) pill.textContent = owner ? "مالك" : "مستخدم";
-    var st = $("#activationStatusText");
-    if(st) st.textContent = (owner ? "مفعّل كمالك" : "مفعّل كمستخدم") + " · " + gbDeviceId();
-  }
-  function lockApp(){
-    stopActivationRetry();
-    activationRetryCount = 0;
-    $("#connErr").classList.remove("show");
-    activated = false;
-    connected = false;
-    window.__gbToken = null;
-    sessionRole = null;
-    var inp = $("#activationInput"); if(inp) inp.value = "";
-    $("#activateErr").classList.remove("show");
-    $("#tabbar").style.display = "none";
-    showPage("page-activate");
-  }
-  var btnLockNow = $("#btnLockNow");
-  if(btnLockNow) btnLockNow.addEventListener("click", lockApp);
   var actInput = $("#activationInput");
   if(actInput){
     actInput.addEventListener("input", function(){
@@ -1687,6 +1511,86 @@
   }
   function gbServerCall(path, body){ return gbServerRequest(path, "POST", body || {}); }
   function gbServerGet(path){ return gbServerRequest(path, "GET"); }
+
+  function renderOwnerDevices(devices){
+    var list = $("#devicesList");
+    if(!list) return;
+    list.innerHTML = "";
+    if(!devices || !devices.length){
+      var empty = document.createElement("div");
+      empty.style.cssText = "padding:20px 16px;text-align:center;color:var(--ink-2);font-size:13px";
+      empty.textContent = "لا توجد أجهزة مستخدمين";
+      list.appendChild(empty);
+      return;
+    }
+    devices.forEach(function(device){
+      var row = document.createElement("div");
+      row.className = "device-row";
+      var meta = document.createElement("div");
+      meta.className = "cmeta";
+      var name = document.createElement("b");
+      name.textContent = device.name || "Android device";
+      var state = document.createElement("span");
+      state.textContent = device.enabled ? "مفعّل" : "غير مفعّل";
+      meta.appendChild(name);
+      meta.appendChild(state);
+      var toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "mini-btn dev-btn" + (device.enabled ? " off" : "");
+      toggle.textContent = device.enabled ? "إلغاء التفعيل" : "تفعيل";
+      toggle.setAttribute("data-device-key", device.deviceKey || "");
+      toggle.setAttribute("data-enabled", device.enabled ? "true" : "false");
+      toggle.setAttribute("aria-label", (device.enabled ? "إلغاء تفعيل " : "تفعيل ") + (device.name || "الجهاز"));
+      row.appendChild(meta);
+      row.appendChild(toggle);
+      list.appendChild(row);
+    });
+  }
+
+  function loadOwnerDevices(){
+    if(sessionRole !== "owner" || !window.__gbToken) return Promise.resolve(false);
+    return gbServerGet("/owner/devices").then(function(res){
+      if(!res.ok){ toast(res.data.error || "تعذّر تحميل الأجهزة"); return false; }
+      renderOwnerDevices(res.data.devices || []);
+      return true;
+    }).catch(function(){
+      toast("تعذّر الاتصال بخادم التفعيل");
+      return false;
+    });
+  }
+
+  var devicesList = $("#devicesList");
+  if(devicesList) devicesList.addEventListener("click", function(event){
+    var toggle = event.target && event.target.closest ? event.target.closest("[data-device-key]") : null;
+    if(!toggle || !window.__gbToken) return;
+    var deviceKey = toggle.getAttribute("data-device-key") || "";
+    var enabled = toggle.getAttribute("data-enabled") !== "true";
+    if(!deviceKey) return;
+    toggle.disabled = true;
+    gbServerCall("/owner/devices/" + encodeURIComponent(deviceKey), { enabled: enabled }).then(function(res){
+      if(!res.ok){ toast(res.data.error || "تعذّر تحديث حالة الجهاز"); return; }
+      loadOwnerDevices();
+    }).catch(function(){ toast("تعذّر الاتصال بخادم التفعيل"); }).finally(function(){ toggle.disabled = false; });
+  });
+
+  var btnChangeUserCode = $("#btnChangeUserCode");
+  var ownerUserCodeInput = $("#ownerUserCodeInput");
+  function changeOwnerUserCode(){
+    var code = ownerUserCodeInput ? ownerUserCodeInput.value.trim() : "";
+    if(normCode(code).length < 6){ toast("أدخل كود مستخدم من 6 خانات على الأقل"); return; }
+    if(sessionRole !== "owner" || !window.__gbToken){ toast("تحقق من صلاحية المالك أولًا"); return; }
+    btnChangeUserCode.disabled = true;
+    gbServerCall("/owner/user-code", { code: code }).then(function(res){
+      if(!res.ok){ toast(res.data.error || "تعذّر تغيير كود المستخدم"); return; }
+      ownerUserCodeInput.value = "";
+      toast("تم تغيير كود المستخدم");
+    }).catch(function(){ toast("تعذّر الاتصال بخادم التفعيل"); }).finally(function(){ btnChangeUserCode.disabled = false; });
+  }
+  if(btnChangeUserCode) btnChangeUserCode.addEventListener("click", changeOwnerUserCode);
+  if(ownerUserCodeInput) ownerUserCodeInput.addEventListener("keydown", function(event){
+    if(event.key === "Enter"){ event.preventDefault(); changeOwnerUserCode(); }
+  });
+
   var activationRetryTimer = null, activationRetryInterval = null, activationRetryCount = 0;
   function stopActivationRetry(){
     if(activationRetryTimer) clearTimeout(activationRetryTimer);
@@ -1745,7 +1649,6 @@
         activationRetryCount = 0;
         var msg = gbActivationErrorMessage(res);
         gbShowActivateError(msg);
-        addSecEvent("محاولة تفعيل عبر الخادم فشلت: " + msg);
         return;
       }
       stopActivationRetry();
@@ -1754,9 +1657,6 @@
       activated = true;
       sessionRole = res.data.role;
       window.__gbToken = res.data.token || null;
-      renderDevices();
-      addSecEvent(sessionRole === "owner" ? "دخل المالك بكود المالك عبر الخادم" : "فُعّل التطبيق بكود المستخدم عبر الخادم");
-      applyRole();
       updateGithubAccount(null);
       $("#tabbar").style.display = "grid";
       showPage("page-home");
@@ -1790,9 +1690,9 @@
     gbServerActivate(val);
   });
 
-  /* ---------- GitHub Device Flow: real account authorization ---------- */
+  /* ---------- Native Android GitHub Device Flow ---------- */
   var veil = $("#sheetVeil"), sheet = $("#oauthSheet");
-  var githubFlowId = null, githubVerificationUri = "", githubPollTimer = null, githubPolling = false;
+  var githubFlowActive = false, githubVerificationUri = "";
   var githubUser = null;
   function updateGithubAccount(account){
     githubUser = account || null;
@@ -1804,8 +1704,11 @@
     if(settingsAccount) settingsAccount.textContent = connected ? "@" + account.login + " · مرتبط" : "غير مرتبط";
     var connectButton = $("#btnGoToConnect");
     if(connectButton) connectButton.hidden = connected;
+    var disconnectButton = $("#btnDisconnect");
+    if(disconnectButton) disconnectButton.disabled = !connected;
     var modalName = $("#githubAuthStatus");
     if(modalName && connected) modalName.textContent = "تم الربط بالحساب @" + account.login;
+    validate();
   }
   function gbLoadGithubStatus(){
     if(!gbApi() || !window.__gbToken){ updateGithubAccount(null); return Promise.resolve(false); }
@@ -1819,116 +1722,115 @@
     if(!gbApi() || !window.__gbToken){ toast("تحقق من كود التفعيل واتصال الإنترنت أولًا"); return; }
     cancelGithubPolling();
     $("#githubAuthPanel").hidden = true;
-    githubFlowId = null;
     githubVerificationUri = "";
     $("#btnAuthorize").disabled = false;
     $("#btnAuthorize").textContent = connected ? "تغيير حساب GitHub" : "بدء الربط";
+    $("#githubAuthStatus").textContent = "ستظهر هنا تعليمات التفويض بعد بدء الربط.";
     veil.classList.add("open"); sheet.classList.add("open");
   }
   function closeSheet(){ veil.classList.remove("open"); sheet.classList.remove("open"); }
   function cancelGithubPolling(){
-    if(githubPollTimer) clearTimeout(githubPollTimer);
-    githubPollTimer = null;
-    githubPolling = false;
-    githubFlowId = null;
+    githubFlowActive = false;
+    githubVerificationUri = "";
+    try {
+      if(window.GitBuildBridge && window.GitBuildBridge.cancelGithubDeviceFlow){
+        window.GitBuildBridge.cancelGithubDeviceFlow();
+      }
+    } catch(e){}
   }
   $("#btnConnect").addEventListener("click", openSheet);
-  veil.addEventListener("click", function(){ closeSheet(); closeOwnerGate(); });
+  $("#githubSettingsRow").addEventListener("click", function(){
+    if(sessionRole === "owner"){ openOwnerGate(); return; }
+    if(connected) openSheet();
+    else showPage("page-connect");
+  });
+  veil.addEventListener("click", function(){ cancelGithubPolling(); closeSheet(); closeOwnerGate(); });
   $("#btnCancelAuth").addEventListener("click", function(){
     cancelGithubPolling();
     closeSheet();
   });
-  function scheduleGithubPoll(seconds){
-    if(!githubFlowId) return;
-    if(githubPollTimer) clearTimeout(githubPollTimer);
-    githubPollTimer = setTimeout(pollGithubDevice, Math.max(1, seconds || 1) * 1000);
-  }
   function completeGithubConnection(account){
-    cancelGithubPolling();
+    githubFlowActive = false;
     updateGithubAccount(account);
+    cancelGithubPolling();
     closeSheet();
     $("#tabbar").style.display = "grid";
     loadGitHubRepos(false);
     showPage("page-home");
     toast("تم الربط الفعلي بحساب GitHub: " + account.login);
   }
-  function pollGithubDevice(){
-    if(!githubFlowId || githubPolling || !window.__gbToken) return;
-    githubPolling = true;
-    gbServerCall("/github/device/poll", { flowId: githubFlowId }).then(function(res){
-      githubPolling = false;
-      if(res.ok && res.data.status === "connected"){
-        completeGithubConnection(res.data.account);
-        return;
-      }
-      if(res.ok && res.data.status === "pending"){
-        var status = $("#githubAuthStatus");
-        if(status) status.textContent = "بانتظار موافقتك في GitHub…";
-        scheduleGithubPoll(res.data.retryAfter || 5);
-        return;
-      }
-      var statusErr = $("#githubAuthStatus");
-      if(statusErr) statusErr.textContent = res.data.error || "لم يكتمل ربط GitHub";
-      toast(res.data.error || "لم يكتمل ربط GitHub");
-      cancelGithubPolling();
-      $("#btnAuthorize").disabled = false;
-      $("#btnAuthorize").textContent = "بدء الربط من جديد";
-    }).catch(function(){
-      githubPolling = false;
-      var status = $("#githubAuthStatus");
-      if(status) status.textContent = "تعذّر الاتصال بالخادم — ستتم إعادة المحاولة";
-      scheduleGithubPoll(8);
-    });
-  }
-  $("#btnAuthorize").addEventListener("click", function(){
-    var btn = this;
-    if(!gbApi() || !window.__gbToken){ toast("خادم GitHub غير مهيأ أو انتهت جلسة التفعيل"); return; }
-    if(githubFlowId){
-      var opened = false;
-      try {
-        if(!/GitBuildApp/.test(navigator.userAgent)) opened = !!window.open(githubVerificationUri, "_blank");
-      } catch(e){}
-      if(!opened) window.location.href = githubVerificationUri;
-      scheduleGithubPoll(1);
-      btn.textContent = "بانتظار موافقتك في GitHub…";
-      btn.disabled = true;
+  window.__gitBuildGithubFlow = function(event){
+    if(!event || typeof event !== "object") return;
+    var status = $("#githubAuthStatus");
+    var button = $("#btnAuthorize");
+    if(event.status === "device_code"){
+      githubFlowActive = true;
+      githubVerificationUri = event.verificationUri || "https://github.com/login/device";
+      $("#githubUserCode").textContent = event.userCode || "—";
+      $("#githubAuthStatus").textContent = "الرمز صالح لمدة " + Math.ceil(Number(event.expiresIn || 900) / 60) + " دقيقة";
+      $("#githubAuthPanel").hidden = false;
+      button.disabled = false;
+      button.textContent = "فتح GitHub وإدخال الرمز";
       return;
     }
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spin" style="border-color:rgba(46,33,3,.3);border-top-color:#2e2103"></span> جارٍ بدء التفويض…';
-    gbServerCall("/github/device/start", {}).then(function(res){
-      btn.disabled = false;
-      if(!res.ok){
-        btn.textContent = "بدء الربط";
-        toast(res.data.error || "تعذّر بدء ربط GitHub");
-        return;
+    if(event.status === "pending"){
+      if(status) status.textContent = event.message || "بانتظار موافقتك في GitHub…";
+      return;
+    }
+    if(event.status === "connected"){
+      var account = event.account || {};
+      if(account.login) completeGithubConnection(account);
+      else {
+        githubFlowActive = false;
+        if(status) status.textContent = "لم يعِد خادم التفعيل اسم الحساب";
+        button.disabled = false;
       }
-      githubFlowId = res.data.flowId;
-      githubVerificationUri = res.data.verificationUri || "https://github.com/login/device";
-      $("#githubUserCode").textContent = res.data.userCode;
-      $("#githubAuthStatus").textContent = "الرمز صالح لمدة " + Math.ceil(res.data.expiresIn / 60) + " دقيقة";
-      $("#githubAuthPanel").hidden = false;
-      btn.textContent = "فتح GitHub وإدخال الرمز";
-    }).catch(function(){
-      btn.disabled = false;
-      btn.textContent = "بدء الربط";
-      toast("تعذّر الاتصال بخادم GitHub");
-    });
-  });
-  $("#btnOpenGitHubAuth").addEventListener("click", function(){
-    if(!githubFlowId || !githubVerificationUri) return;
-    var opened = false;
+      return;
+    }
+    if(event.status === "error"){
+      githubFlowActive = false;
+      if(status) status.textContent = event.message || "لم يكتمل ربط GitHub";
+      toast(event.message || "لم يكتمل ربط GitHub");
+      button.disabled = false;
+      button.textContent = "بدء الربط من جديد";
+    }
+  };
+  function openGithubVerification(){
+    if(!githubFlowActive || !githubVerificationUri) return;
     try {
-      if(!/GitBuildApp/.test(navigator.userAgent)) opened = !!window.open(githubVerificationUri, "_blank");
-    } catch(e){}
-    if(!opened) window.location.href = githubVerificationUri;
-    scheduleGithubPoll(1);
+      if(window.GitBuildBridge && window.GitBuildBridge.openGithubVerificationUri){
+        window.GitBuildBridge.openGithubVerificationUri(githubVerificationUri);
+        $("#githubAuthStatus").textContent = "أدخل الرمز في GitHub؛ يستطلع Android حالة الموافقة تلقائيًا.";
+        $("#btnAuthorize").disabled = true;
+        $("#btnAuthorize").textContent = "بانتظار موافقتك في GitHub…";
+      } else {
+        toast("ربط GitHub متاح داخل تطبيق Android فقط");
+      }
+    } catch(e){ toast("تعذّر فتح صفحة GitHub للتحقق"); }
+  }
+  $("#btnAuthorize").addEventListener("click", function(){
+    if(githubFlowActive){ openGithubVerification(); return; }
+    if(!gbApi() || !window.__gbToken){ toast("انتهت جلسة التفعيل — أعد تفعيل التطبيق"); return; }
+    if(!window.GitBuildBridge || !window.GitBuildBridge.startGithubDeviceFlow){
+      toast("ربط GitHub متاح داخل تطبيق Android فقط");
+      return;
+    }
+    cancelGithubPolling();
+    $("#githubAuthPanel").hidden = true;
+    githubFlowActive = true;
     $("#btnAuthorize").disabled = true;
-    $("#btnAuthorize").textContent = "بانتظار موافقتك في GitHub…";
+    $("#btnAuthorize").innerHTML = '<span class="spin" style="border-color:rgba(46,33,3,.3);border-top-color:#2e2103"></span> جارٍ بدء التفويض على Android…';
+    $("#githubAuthStatus").textContent = "يتصل Android مباشرة بخدمة GitHub Device Flow…";
+    try {
+      window.GitBuildBridge.startGithubDeviceFlow(window.__gbToken);
+    } catch(e){
+      githubFlowActive = false;
+      $("#btnAuthorize").disabled = false;
+      $("#btnAuthorize").textContent = "بدء الربط من جديد";
+      toast("تعذّر بدء تفويض GitHub على Android");
+    }
   });
-  document.addEventListener("visibilitychange", function(){
-    if(!document.hidden && githubFlowId && !githubPolling) scheduleGithubPoll(1);
-  });
+  $("#btnOpenGitHubAuth").addEventListener("click", openGithubVerification);
   $("#btnDisconnect").addEventListener("click", function(){
     if(!gbApi() || !window.__gbToken){ toast("انتهت جلسة التطبيق — أعد التفعيل أولًا"); return; }
     gbServerCall("/github/disconnect", {}).then(function(res){
@@ -1941,14 +1843,350 @@
       $("#buildEmpty").style.display = "";
       $("#buildStateChip").textContent = "لا يوجد بناء";
       $("#buildRepoName").textContent = "—";
-      $("#widgetRepo").textContent = "—";
-      $("#widgetStatus").textContent = "لا يوجد بناء";
       $("#dlNote").classList.remove("show");
       $("#tabbar").style.display = "none";
       $("#tabBuild").classList.remove("live");
       showPage("page-connect");
       toast("حُذف رمز الوصول من خادم التطبيق؛ ألغِ التفويض من إعدادات GitHub أيضًا إن أردت");
     }).catch(function(){ toast("تعذّر الاتصال بخادم GitHub"); });
+  });
+
+  /* ---------- Local APK editor: edits stay in memory until the user downloads ---------- */
+  var apkDropzone = $("#apkDropzone");
+  var apkInput = $("#apkInput");
+  var apkWorkspace = $("#apkWorkspace");
+  var apkReplaceInput = $("#apkReplaceInput");
+  var apkFileList = $("#apkFileList");
+  var apkSearch = $("#apkSearch");
+  var apkBuildButton = $("#btnApkBuild");
+  var apkEditorVeil = $("#apkEditorVeil");
+  var apkEditorSheet = $("#apkEditorSheet");
+  var apkEditorText = $("#apkEditorText");
+  var apkZip = null, apkSource = null, apkTextPath = "", apkReplacePath = "";
+  var apkDirtyPaths = new Set(), apkBusy = false;
+  var MAX_APK_BYTES = 32 * 1024 * 1024;
+  var MAX_APK_UNCOMPRESSED_BYTES = 128 * 1024 * 1024;
+  var MAX_APK_ENTRIES = 20000;
+  var MAX_APK_RENDERED_ROWS = 250;
+  var APK_SIGNING_IDENTITY_KEY = "gitbuild.apk.signing.identity.v1";
+
+  function apkFormatSize(bytes){
+    bytes = Number(bytes) || 0;
+    if(bytes >= 1048576) return (bytes/1048576).toFixed(1) + " MiB";
+    if(bytes >= 1024) return Math.round(bytes/1024) + " KiB";
+    return bytes + " B";
+  }
+  function setApkStatus(message, isError){
+    var status = $("#apkBuildStatus");
+    if(!status) return;
+    status.textContent = message;
+    status.style.color = isError ? "var(--danger)" : "";
+  }
+  function updateApkEditCount(){
+    var count = $("#apkEditCount");
+    if(count) count.textContent = apkDirtyPaths.size ? apkDirtyPaths.size + " تعديل" : "لا تعديلات";
+    if(apkBuildButton) apkBuildButton.disabled = !apkZip || !apkDirtyPaths.size || apkBusy;
+  }
+  function setApkBusy(busy){
+    apkBusy = !!busy;
+    [apkInput, apkReplaceInput, apkSearch, $("#btnApkChooseAnother")].forEach(function(control){
+      if(control) control.disabled = apkBusy;
+    });
+    updateApkEditCount();
+  }
+  function readFileAsArrayBuffer(fileObject){
+    if(fileObject && typeof fileObject.arrayBuffer === "function") return fileObject.arrayBuffer();
+    return new Promise(function(resolve, reject){
+      var reader = new FileReader();
+      reader.onload = function(){ resolve(reader.result); };
+      reader.onerror = function(){ reject(new Error("تعذّرت قراءة الملف")); };
+      reader.readAsArrayBuffer(fileObject);
+    });
+  }
+  function setApkEmptyMessage(message){
+    if(!apkFileList) return;
+    apkFileList.innerHTML = "";
+    var empty = document.createElement("div");
+    empty.style.cssText = "padding:18px;text-align:center;color:var(--ink-2);font-size:13px";
+    empty.textContent = message;
+    apkFileList.appendChild(empty);
+  }
+  function renderApkFileList(){
+    if(!apkZip || !apkFileList) return;
+    var query = String(apkSearch.value || "").trim().toLowerCase();
+    var allFiles = Object.keys(apkZip.files).filter(function(path){
+      return path && !apkZip.files[path].dir;
+    }).sort();
+    var matches = query ? allFiles.filter(function(path){ return path.toLowerCase().indexOf(query) !== -1; }) : allFiles;
+    $("#apkFileCount").textContent = query
+      ? matches.length + " نتيجة من " + allFiles.length + " ملف"
+      : allFiles.length + " ملف";
+    apkFileList.innerHTML = "";
+    if(!matches.length){ setApkEmptyMessage("لا توجد ملفات تطابق البحث"); return; }
+
+    matches.slice(0, MAX_APK_RENDERED_ROWS).forEach(function(path){
+      var entry = apkZip.files[path];
+      var size = entry && entry._data ? Number(entry._data.uncompressedSize) || 0 : 0;
+      var row = document.createElement("div");
+      row.className = "apk-file-row";
+      var info = document.createElement("div");
+      var name = document.createElement("div");
+      name.className = "apk-file-name";
+      name.textContent = path;
+      var meta = document.createElement("div");
+      meta.className = "apk-file-meta";
+      meta.textContent = apkFormatSize(size) + (apkDirtyPaths.has(path) ? " · عُدّل" : "");
+      info.appendChild(name);
+      info.appendChild(meta);
+      var actions = document.createElement("div");
+      actions.className = "apk-file-actions";
+      if(window.GitBuildApkEditor && window.GitBuildApkEditor.isPotentialTextPath(path)){
+        var edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "mini-btn neutral";
+        edit.textContent = "تحرير نص";
+        edit.setAttribute("data-apk-action", "edit");
+        edit.setAttribute("data-apk-path", path);
+        edit.disabled = apkBusy;
+        actions.appendChild(edit);
+      }
+      var replace = document.createElement("button");
+      replace.type = "button";
+      replace.className = "mini-btn neutral";
+      replace.textContent = "استبدال";
+      replace.setAttribute("data-apk-action", "replace");
+      replace.setAttribute("data-apk-path", path);
+      replace.disabled = apkBusy;
+      actions.appendChild(replace);
+      row.appendChild(info);
+      row.appendChild(actions);
+      apkFileList.appendChild(row);
+    });
+    if(matches.length > MAX_APK_RENDERED_ROWS){
+      var more = document.createElement("div");
+      more.style.cssText = "padding:10px;text-align:center;color:var(--ink-2);font-size:12px";
+      more.textContent = "تُعرض أول " + MAX_APK_RENDERED_ROWS + " نتيجة؛ استخدم البحث لتضييق القائمة";
+      apkFileList.appendChild(more);
+    }
+    updateApkEditCount();
+  }
+  function markApkPathDirty(path){
+    apkDirtyPaths.add(path);
+    renderApkFileList();
+    updateApkEditCount();
+  }
+  function closeApkTextEditor(){
+    apkTextPath = "";
+    if(apkEditorVeil) apkEditorVeil.classList.remove("open");
+    if(apkEditorSheet) apkEditorSheet.classList.remove("open");
+  }
+  function openApkTextEditor(path){
+    if(!apkZip || !window.GitBuildApkEditor) return;
+    window.GitBuildApkEditor.readText(apkZip, path).then(function(text){
+      apkTextPath = path;
+      $("#apkEditorTitle").textContent = "تحرير ملف نصي";
+      $("#apkEditorPath").textContent = path;
+      apkEditorText.value = text;
+      apkEditorVeil.classList.add("open");
+      apkEditorSheet.classList.add("open");
+      apkEditorText.focus();
+    }).catch(function(error){ toast(error.message || "تعذّر فتح الملف النصي"); });
+  }
+  function saveApkTextEdit(){
+    if(!apkZip || !apkTextPath) return;
+    var text = apkEditorText.value;
+    if(new Blob([text]).size > 2 * 1024 * 1024){
+      toast("الحد الأقصى لتحرير الملف النصي هو 2 MiB");
+      return;
+    }
+    var entry = apkZip.files[apkTextPath];
+    apkZip.file(apkTextPath, text, {
+      binary: false,
+      date: entry && entry.date ? entry.date : new Date(),
+      compression: "DEFLATE"
+    });
+    var changedPath = apkTextPath;
+    closeApkTextEditor();
+    markApkPathDirty(changedPath);
+    setApkStatus("حُفظ التغيير محليًا في الذاكرة. أعد التجميع لتنزيل APK موقّع.", false);
+  }
+  function clearApkEditor(){
+    apkZip = null;
+    apkSource = null;
+    apkTextPath = "";
+    apkReplacePath = "";
+    apkDirtyPaths.clear();
+    if(apkInput) apkInput.value = "";
+    if(apkReplaceInput) apkReplaceInput.value = "";
+    if(apkSearch) apkSearch.value = "";
+    if(apkWorkspace) apkWorkspace.hidden = true;
+    if(apkDropzone) apkDropzone.style.display = "";
+    if(apkFileList) apkFileList.innerHTML = "";
+    $("#apkFileName").textContent = "—";
+    $("#apkFileMeta").textContent = "جارٍ قراءة ملف APK";
+    $("#apkFileCount").textContent = "—";
+    closeApkTextEditor();
+    updateApkEditCount();
+    setApkStatus("يُوقّع الناتج بتوقيع v1 ومفتاح RSA محلي محفوظ في مساحة التطبيق؛ لا تحتفظ الأداة بمفتاح توقيع المطوّر الأصلي.", false);
+  }
+  function loadApkFile(source){
+    if(!source) return;
+    if(!/\.apk$/i.test(source.name || "")){
+      toast("اختر ملفًا بامتداد APK");
+      return;
+    }
+    if(source.size > MAX_APK_BYTES){
+      toast("الحد الحالي لحجم APK هو 32 MiB لتقليل استهلاك الذاكرة");
+      return;
+    }
+    setApkBusy(true);
+    setApkStatus("جارٍ قراءة APK محليًا…", false);
+    readFileAsArrayBuffer(source).then(function(buffer){
+      if(!window.JSZip) throw new Error("مكتبة ZIP المحلية غير متاحة");
+      return window.JSZip.loadAsync(buffer, { checkCRC32: false });
+    }).then(function(loaded){
+      var paths = Object.keys(loaded.files).filter(function(path){ return path && !loaded.files[path].dir; });
+      if(!loaded.files["AndroidManifest.xml"]) throw new Error("هذا الملف لا يحتوي AndroidManifest.xml في جذر APK");
+      if(paths.length > MAX_APK_ENTRIES) throw new Error("عدد الملفات داخل APK يتجاوز الحد الآمن");
+      var uncompressedSize = paths.reduce(function(total, path){
+        var entry = loaded.files[path];
+        return total + (entry && entry._data ? Number(entry._data.uncompressedSize) || 0 : 0);
+      }, 0);
+      if(uncompressedSize > MAX_APK_UNCOMPRESSED_BYTES){
+        throw new Error("الحجم بعد فك الضغط يتجاوز 128 MiB؛ أوقفنا المعالجة لحماية الذاكرة");
+      }
+      apkZip = loaded;
+      apkSource = source;
+      apkDirtyPaths.clear();
+      $("#apkFileName").textContent = source.name;
+      $("#apkFileMeta").textContent = apkFormatSize(source.size) + " · " + paths.length + " ملفًا · تتم المعالجة محليًا";
+      apkDropzone.style.display = "none";
+      apkWorkspace.hidden = false;
+      renderApkFileList();
+      setApkStatus("تم فتح APK. اختر تحرير نص أو استبدال ملف؛ لا تُرفع البيانات إلى الخادم.", false);
+    }).catch(function(error){
+      apkZip = null;
+      apkSource = null;
+      apkWorkspace.hidden = true;
+      apkDropzone.style.display = "";
+      setApkStatus(error.message || "تعذّر فتح APK", true);
+      toast(error.message || "تعذّر فتح APK");
+    }).finally(function(){
+      setApkBusy(false);
+      updateApkEditCount();
+    });
+  }
+  function replaceApkEntry(path, fileObject){
+    if(!apkZip || !fileObject) return;
+    if(fileObject.size > MAX_APK_BYTES){
+      toast("حجم الملف البديل يتجاوز حد 32 MiB");
+      return;
+    }
+    setApkBusy(true);
+    setApkStatus("جارٍ استبدال الملف داخل APK…", false);
+    readFileAsArrayBuffer(fileObject).then(function(buffer){
+      var entry = apkZip.files[path];
+      if(!entry || entry.dir) throw new Error("المسار غير موجود داخل APK");
+      var compression = path === "resources.arsc" || /\.so$/i.test(path) ? "STORE" : "DEFLATE";
+      apkZip.file(path, new Uint8Array(buffer), {
+        binary: true,
+        date: entry.date || new Date(),
+        comment: entry.comment,
+        unixPermissions: entry.unixPermissions,
+        dosPermissions: entry.dosPermissions,
+        compression: compression
+      });
+      markApkPathDirty(path);
+      setApkStatus("استُبدل الملف محليًا. أعد التجميع لتنزيل APK موقّع.", false);
+    }).catch(function(error){
+      setApkStatus(error.message || "تعذّر استبدال الملف", true);
+      toast(error.message || "تعذّر استبدال الملف");
+    }).finally(function(){ setApkBusy(false); renderApkFileList(); });
+  }
+  function loadApkSigningIdentity(){
+    if(!window.GitBuildApkEditor || !window.forge) return Promise.reject(new Error("مكتبة توقيع APK غير متاحة"));
+    var cached = null;
+    try { cached = localStorage.getItem(APK_SIGNING_IDENTITY_KEY); }
+    catch(error){ return Promise.reject(new Error("تعذّر الوصول إلى التخزين المحلي لحفظ مفتاح التوقيع")); }
+    if(cached){
+      try {
+        var identity = JSON.parse(cached);
+        if(identity && identity.privateKeyPem && identity.certificatePem) return Promise.resolve(identity);
+      } catch(error){
+        try { localStorage.removeItem(APK_SIGNING_IDENTITY_KEY); } catch(ignored){}
+      }
+    }
+    return window.GitBuildApkEditor.createIdentity(window.forge).then(function(identity){
+      var serialized = JSON.stringify(identity);
+      try {
+        localStorage.setItem(APK_SIGNING_IDENTITY_KEY, serialized);
+        if(localStorage.getItem(APK_SIGNING_IDENTITY_KEY) !== serialized) throw new Error("تعذّر التحقق من حفظ مفتاح التوقيع");
+      } catch(error){
+        throw new Error("تعذّر حفظ مفتاح التوقيع محليًا؛ لم ننشئ APK بتوقيع مؤقت");
+      }
+      return identity;
+    });
+  }
+  if(apkDropzone) apkDropzone.addEventListener("click", function(event){
+    if(event.target !== apkInput && !apkBusy) apkInput.click();
+  });
+  if(apkDropzone) apkDropzone.addEventListener("keydown", function(event){
+    if((event.key === "Enter" || event.key === " ") && !apkBusy){
+      event.preventDefault();
+      apkInput.click();
+    }
+  });
+  if(apkInput) apkInput.addEventListener("change", function(){
+    var selected = this.files && this.files[0];
+    this.value = "";
+    if(selected) loadApkFile(selected);
+  });
+  var btnApkChooseAnother = $("#btnApkChooseAnother");
+  if(btnApkChooseAnother) btnApkChooseAnother.addEventListener("click", clearApkEditor);
+  if(apkSearch) apkSearch.addEventListener("input", renderApkFileList);
+  if(apkFileList) apkFileList.addEventListener("click", function(event){
+    var button = event.target && event.target.closest ? event.target.closest("button[data-apk-action]") : null;
+    if(!button || apkBusy) return;
+    var path = button.getAttribute("data-apk-path") || "";
+    if(!path) return;
+    if(button.getAttribute("data-apk-action") === "edit") openApkTextEditor(path);
+    else if(button.getAttribute("data-apk-action") === "replace"){
+      apkReplacePath = path;
+      apkReplaceInput.click();
+    }
+  });
+  if(apkReplaceInput) apkReplaceInput.addEventListener("change", function(){
+    var selected = this.files && this.files[0];
+    this.value = "";
+    var path = apkReplacePath;
+    apkReplacePath = "";
+    if(selected && path) replaceApkEntry(path, selected);
+  });
+  if($("#btnApkEditorCancel")) $("#btnApkEditorCancel").addEventListener("click", closeApkTextEditor);
+  if(apkEditorVeil) apkEditorVeil.addEventListener("click", closeApkTextEditor);
+  if($("#btnApkEditorSave")) $("#btnApkEditorSave").addEventListener("click", saveApkTextEdit);
+  if(apkBuildButton) apkBuildButton.addEventListener("click", function(){
+    if(!apkZip || !apkSource || !apkDirtyPaths.size || apkBusy) return;
+    var sourceName = apkSource.name;
+    var zipToSign = apkZip;
+    setApkBusy(true);
+    setApkStatus("جارٍ تجهيز مفتاح التوقيع المحلي…", false);
+    loadApkSigningIdentity().then(function(identity){
+      setApkStatus("جارٍ إعادة التجميع والتوقيع v1؛ قد يستغرق ذلك وقتًا على الهاتف…", false);
+      return window.GitBuildApkEditor.signApk(zipToSign, window.forge, identity);
+    }).then(function(signedBytes){
+      var blob = new Blob([signedBytes], { type: "application/vnd.android.package-archive" });
+      var baseName = String(sourceName || "app.apk").replace(/\.apk$/i, "") || "app";
+      saveDownloadedBlob(blob, baseName + "-gitbuild-signed.apk");
+      setApkStatus("اكتمل التوقيع v1. بدأ تنزيل APK المعدّل إلى الجهاز.", false);
+      toast("اكتمل تجميع APK وتوقيعه محليًا");
+    }).catch(function(error){
+      setApkStatus(error.message || "تعذّر إعادة التجميع أو التوقيع", true);
+      toast(error.message || "تعذّر توقيع APK");
+    }).finally(function(){
+      setApkBusy(false);
+      renderApkFileList();
+    });
   });
 
   /* ---------- file picking: real ZIP only, no demo payloads ---------- */
@@ -2139,7 +2377,6 @@
     building = false;
     $("#buildStateChip").textContent = "فشل";
     $("#buildStateChip").style.color = "var(--danger)";
-    $("#widgetStatus").textContent = "فشل البناء";
     updateActualRunCard("failure", null);
     setStep(3, "failed", message || "فشل البناء على GitHub");
     setRing(null, "فشل GitHub Actions");
@@ -2211,12 +2448,10 @@
       if(state === "queued" || state === "requested" || state === "waiting" || state === "pending"){
         setStep(3, "active", "في انتظار GitHub Actions…");
         $("#buildStateChip").textContent = "في الانتظار";
-        $("#widgetStatus").textContent = "ينتظر GitHub Actions";
         setRing(null, "البناء في قائمة انتظار GitHub Actions…");
       } else if(state === "in_progress"){
         setStep(3, "active", "GitHub Actions يبني المشروع فعليًا…");
         $("#buildStateChip").textContent = "يُبنى الآن";
-        $("#widgetStatus").textContent = "بناء فعلي جارٍ";
         setRing(null, "جارٍ البناء على خوادم GitHub…");
       } else if(state === "success"){
         if(!data.artifact){
@@ -2259,8 +2494,6 @@
     $("#buildRepoName").textContent = repoName;
     $("#buildEmpty").style.display = "none";
     $("#buildContent").style.display = "";
-    $("#widgetRepo").textContent = repoName;
-    $("#widgetStatus").textContent = "جارٍ تجهيز الملف للرفع…";
     $("#buildStateChip").textContent = "جارٍ الرفع";
     resetBuild();
     showPage("page-build");
@@ -2300,7 +2533,6 @@
       setStep(3, "active", "تم بدء GitHub Actions — جارٍ انتظار النتيجة");
       setRing(null, "GitHub Actions بدأ بناء المشروع فعليًا…");
       $("#buildStateChip").textContent = "GitHub Actions";
-      $("#widgetStatus").textContent = "بناء فعلي جارٍ";
       log('<span class="g">✓</span> repository created: <a href="' + esc(data.repository.htmlUrl) + '" target="_blank" rel="noopener">' + esc(data.repository.fullName) + '</a>');
       log('<span class="g">✓</span> source ZIP + .github/workflows/android.yml committed');
       log('<span class="g">✓</span> workflow_dispatch أُرسل إلى GitHub Actions');
@@ -2351,8 +2583,6 @@
     var durationSeconds = Number.isFinite(durationStart) && Number.isFinite(durationEnd) ? Math.max(0, Math.round((durationEnd - durationStart) / 1000)) : 0;
     $("#metaDuration").textContent = durationSeconds ? Math.floor(durationSeconds/60) + "د " + (durationSeconds%60) + "ث" : "—";
     $("#dlNote").classList.add("show");
-    $("#widgetRepo").textContent = name;
-    $("#widgetStatus").textContent = "نجح GitHub Actions";
     window.__repoName = name;
     setTimeout(function(){
       showPage("page-done");
@@ -2369,7 +2599,7 @@
     var pl = $("#projectsList"), sl = $("#storeList");
     pl.innerHTML = ""; sl.innerHTML = "";
     library.forEach(function(p){
-      var picInner = userIconData ? '<img src="' + userIconData + '" alt="" style="width:100%;height:100%;object-fit:cover;display:block" />' : APP_ICON;
+      var picInner = APP_ICON;
       var visibilityText = p.private ? "خاص" : "عام";
       var detail = p.status === "built" ? "آخر بناء ناجح عبر GitHub Actions" : "مستودع GitHub · " + visibilityText;
       var badge = p.status === "built" ? '<span class="st2 st-ok">APK جاهز</span>' : '<span class="st2">GitHub</span>';
@@ -2510,57 +2740,14 @@
     reader.readAsDataURL(f);
   });
 
-  /* ---------- app icon picker (icon of the app being built) ---------- */
-  var userIconData = null;
+  /* أيقونة التطبيق ثابتة؛ لا يوجد اختيار أو رفع شعار في صفحة المشروع الجديد. */
   var DONE_ICON_DEFAULT = '<img src="docs/icon.png" alt="" />';
-  var PREVIEW_ICON_DEFAULT = '<img src="docs/icon.png" alt="" />';
   function applyDoneIcon(){
     var dic = $("#doneAppIcon");
     if(!dic) return;
-    if(userIconData){
-      dic.style.backgroundImage = "url(" + userIconData + ")";
-      dic.style.backgroundSize = "cover";
-      dic.style.backgroundPosition = "center";
-      dic.innerHTML = "";
-    } else {
-      dic.style.backgroundImage = "";
-      dic.innerHTML = DONE_ICON_DEFAULT;
-    }
+    dic.style.backgroundImage = "";
+    dic.innerHTML = DONE_ICON_DEFAULT;
   }
-  function openIconPicker(){ $("#iconInput").click(); }
-  $("#btnPickIcon").addEventListener("click", openIconPicker);
-  $("#iconPreview").addEventListener("click", openIconPicker);
-  $("#iconInput").addEventListener("change", function(){
-    var f = this.files && this.files[0];
-    this.value = "";
-    if(!f) return;
-    var reader = new FileReader();
-    reader.onload = function(){
-      userIconData = reader.result;
-      var prev = $("#iconPreview");
-      prev.style.backgroundImage = "url(" + userIconData + ")";
-      prev.innerHTML = "";
-      $("#iconName").textContent = f.name;
-      $("#iconMeta").textContent = "ستُستخدم هذه الصورة أيقونةً لتطبيقك";
-      $("#btnPickIcon").textContent = "تغيير الأيقونة";
-      $("#btnRemoveIcon").classList.add("show");
-      applyDoneIcon();
-      toast("تمت إضافة أيقونة التطبيق");
-    };
-    reader.readAsDataURL(f);
-  });
-  $("#btnRemoveIcon").addEventListener("click", function(){
-    userIconData = null;
-    var prev = $("#iconPreview");
-    prev.style.backgroundImage = "";
-    prev.innerHTML = PREVIEW_ICON_DEFAULT;
-    $("#iconName").textContent = "الأيقونة الافتراضية";
-    $("#iconMeta").textContent = "اختر صورة مربعة لتكون أيقونة تطبيقك";
-    $("#btnPickIcon").textContent = "إضافة أيقونة";
-    $("#btnRemoveIcon").classList.remove("show");
-    applyDoneIcon();
-    toast("تمت إزالة الأيقونة المختارة");
-  });
 
   /* ---------- real APK artifact download from GitHub Actions ---------- */
   function saveDownloadedBlob(blob, filename){
@@ -2603,7 +2790,6 @@
       return false;
     }).finally(function(){ if(btn) btn.disabled = false; });
   }
-  $("#btnOpenProjectsForApk").addEventListener("click", function(){ showPage("page-projects"); });
   $("#btnInstall").addEventListener("click", function(){
     downloadGithubArtifact(window.__repoName, window.__gbRunId);
   });
@@ -2659,6 +2845,7 @@
   $("#btnTheme").addEventListener("click", function(){
     var dark = $("#screen").classList.toggle("dark");
     this.setAttribute("aria-checked", dark ? "true" : "false");
+    $("#themeState").textContent = dark ? "داكن" : "فاتح";
     toast(dark ? "تم تفعيل المظهر الداكن" : "تم تفعيل المظهر الفاتح");
   });
 
@@ -2666,6 +2853,13 @@
   var updateState = null, updateRetryTimer = null;
   var updateVeil = $("#updateVeil"), updateSheet = $("#updateSheet");
   var updateRow = $("#appUpdateRow"), updateStatusText = $("#appUpdateStatusText"), updateBadge = $("#appUpdateBadge");
+  var currentAppVersion = "نسخة الويب";
+  try{
+    if(window.GitBuildBridge && window.GitBuildBridge.getAppVersionInfo){
+      currentAppVersion = String(window.GitBuildBridge.getAppVersionInfo() || "Android");
+    }
+  }catch(e){}
+  $("#appCurrentVersion").textContent = "النسخة الحالية · " + currentAppVersion;
   function setUpdateRow(text, badge, badgeClass){
     if(updateStatusText) updateStatusText.textContent = text;
     if(updateBadge){
