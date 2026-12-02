@@ -1,7 +1,6 @@
 package com.f0uri.gitbuild;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -11,8 +10,6 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,20 +19,12 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
-import android.view.Gravity;
-import android.view.ViewGroup;
-import android.view.Window;
-import android.view.WindowManager;
-import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -78,13 +67,7 @@ public class MainActivity extends Activity {
     private static final long MAX_NATIVE_SAVE_BYTES = 600L * 1024L * 1024L;
 
     private WebView web;
-    private WebView githubVerificationWebView;
-    private Dialog githubVerificationDialog;
-    private boolean githubLoginRedirectEnabled;
-    private boolean githubLoginRedirectStarted;
-    private String githubLoginUserCode = "";
-    private String githubLoginVerificationUri = "";
-    private String githubLoginVerificationUriComplete = "";
+    private boolean activityResumed;
     private final Object chunkedSaveLock = new Object();
     private OutputStream chunkedSaveOutput;
     private Uri chunkedSaveUri;
@@ -248,18 +231,16 @@ public class MainActivity extends Activity {
             }
 
             @android.webkit.JavascriptInterface
-            public void openGithubVerificationUri(final String verificationUri) {
-                runOnUiThread(() -> openGithubVerification(verificationUri));
+            public void openGithubVerificationUri(final String verificationUri, final String userCode,
+                                                  final String verificationUriComplete) {
+                final String devicePageUri = buildGithubDevicePageUri(
+                        userCode, verificationUri, verificationUriComplete);
+                runOnUiThread(() -> openGithubVerification(devicePageUri));
             }
 
             @android.webkit.JavascriptInterface
-            public void openGithubSignup(final String userCode, final String verificationUri,
-                                         final String verificationUriComplete) {
-                final String safeUserCode = userCode == null ? "" : userCode.trim();
-                final String safeVerificationUri = safeGithubVerificationUri(verificationUri);
-                final String safeVerificationUriComplete = normalizeGithubDeviceUri(verificationUriComplete);
-                runOnUiThread(() -> showGithubSignupDialog(
-                        safeUserCode, safeVerificationUri, safeVerificationUriComplete));
+            public void openGithubSignup() {
+                runOnUiThread(() -> openGithubSignupInBrowser());
             }
 
             @android.webkit.JavascriptInterface
@@ -290,10 +271,10 @@ public class MainActivity extends Activity {
         if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                return true;
             } catch (Exception ignored) {
-                return false;
+                Toast.makeText(this, "تعذّر فتح الرابط في المتصفح", Toast.LENGTH_LONG).show();
             }
+            return true;
         }
         return false;
     }
@@ -329,7 +310,6 @@ public class MainActivity extends Activity {
         Future<?> flow = activeGithubFlow;
         if (flow != null) flow.cancel(true);
         activeGithubFlow = null;
-        dismissGithubVerificationDialog();
     }
 
     private boolean isGithubFlowCurrent(int generation) {
@@ -544,202 +524,42 @@ public class MainActivity extends Activity {
         return safeUri == null ? "https://github.com/login/device" : safeUri;
     }
 
-    private boolean isAllowedGithubVerificationNavigation(Uri uri) {
-        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())
-                || (uri.getPort() != -1 && uri.getPort() != 443)
-                || uri.getUserInfo() != null) return false;
-        String host = uri.getHost();
-        if (host == null) return false;
-        host = host.toLowerCase(Locale.ROOT);
-        boolean github = host.equals("github.com") || host.endsWith(".github.com")
-                || host.equals("githubassets.com") || host.endsWith(".githubassets.com")
-                || host.equals("githubusercontent.com") || host.endsWith(".githubusercontent.com");
-        boolean google = host.equals("google.com") || host.endsWith(".google.com")
-                || host.equals("gstatic.com") || host.endsWith(".gstatic.com")
-                || host.equals("googleusercontent.com") || host.endsWith(".googleusercontent.com");
-        boolean apple = host.equals("apple.com") || host.endsWith(".apple.com")
-                || host.equals("appleid.cdn-apple.com");
-        return github || google || apple;
-    }
-
-    private boolean isGithubHome(Uri uri) {
-        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())
-                || !"github.com".equalsIgnoreCase(uri.getHost())
-                || (uri.getPort() != -1 && uri.getPort() != 443)
-                || uri.getUserInfo() != null) return false;
-        String path = uri.getPath();
-        return path == null || path.isEmpty() || "/".equals(path);
-    }
-
-    private void setGithubLoginRedirectState(boolean enabled, String userCode,
-                                             String verificationUri, String verificationUriComplete) {
-        githubLoginRedirectEnabled = enabled;
-        githubLoginRedirectStarted = false;
-        githubLoginUserCode = userCode == null ? "" : userCode;
-        githubLoginVerificationUri = safeGithubVerificationUri(verificationUri);
-        String safeComplete = normalizeGithubDeviceUri(verificationUriComplete);
-        githubLoginVerificationUriComplete = safeComplete == null ? "" : safeComplete;
-    }
-
-    private void clearGithubLoginRedirectState() {
-        setGithubLoginRedirectState(false, "", "", "");
-    }
-
-    private void continueGithubLoginToDevicePage(WebView view) {
-        if (!githubLoginRedirectEnabled || githubLoginRedirectStarted || view == null
-                || githubVerificationWebView != view) return;
-        Uri currentUri = Uri.parse(view.getUrl() == null ? "" : view.getUrl());
-        if (!isGithubHome(currentUri)) return;
-        String targetUri = githubLoginVerificationUriComplete;
-        if (targetUri.isEmpty()) {
-            targetUri = githubLoginVerificationUri;
-            if (!githubLoginUserCode.isEmpty()) {
-                try {
-                    targetUri = Uri.parse(targetUri).buildUpon()
-                            .appendQueryParameter("user_code", githubLoginUserCode).build().toString();
-                } catch (Exception ignored) { }
-            }
+    private String buildGithubDevicePageUri(String userCode, String verificationUri,
+                                            String verificationUriComplete) {
+        String complete = normalizeGithubDeviceUri(verificationUriComplete);
+        if (complete != null) return complete;
+        String targetUri = safeGithubVerificationUri(verificationUri);
+        if (userCode != null && !userCode.trim().isEmpty()) {
+            try {
+                Uri parsed = Uri.parse(targetUri);
+                if (parsed.getQueryParameter("user_code") == null) {
+                    targetUri = parsed.buildUpon()
+                            .appendQueryParameter("user_code", userCode.trim()).build().toString();
+                }
+            } catch (Exception ignored) { }
         }
-        if (targetUri.isEmpty()) return;
-        final String redirectUri = targetUri;
-        githubLoginRedirectStarted = true;
-        view.post(() -> {
-            if (githubVerificationWebView == view && githubLoginRedirectEnabled) {
-                view.loadUrl(redirectUri);
-            }
-        });
+        return targetUri;
     }
 
     private void openGithubVerification(String rawUri) {
         final String safeUri = safeGithubVerificationUri(rawUri);
-        runOnUiThread(() -> showGithubVerificationDialog(safeUri));
+        runOnUiThread(() -> launchGithubBrowser(safeUri));
     }
 
-    private void showGithubVerificationDialog(String url) {
-        String safeUri = safeGithubVerificationUri(url);
-        showGithubWebDialog(safeUri, false, "", safeUri, "");
+    private void openGithubSignupInBrowser() {
+        launchGithubBrowser("https://github.com/signup");
     }
 
-    private void showGithubSignupDialog(String userCode, String verificationUri,
-                                        String verificationUriComplete) {
-        showGithubWebDialog("https://github.com/signup", true,
-                userCode, verificationUri, verificationUriComplete);
-    }
-
-    private void showGithubWebDialog(String initialUrl, boolean redirectAfterLogin,
-                                     String userCode, String verificationUri,
-                                     String verificationUriComplete) {
-        if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
-        if (githubVerificationDialog != null && githubVerificationDialog.isShowing()
-                && githubVerificationWebView != null) {
-            setGithubLoginRedirectState(redirectAfterLogin, userCode,
-                    verificationUri, verificationUriComplete);
-            githubVerificationWebView.loadUrl(initialUrl);
-            return;
+    private void launchGithubBrowser(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            startActivity(intent);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "تعذّر فتح المتصفح", Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذّر فتح صفحة GitHub في المتصفح", Toast.LENGTH_LONG).show();
         }
-
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setBackgroundColor(Color.WHITE);
-
-        LinearLayout toolbar = new LinearLayout(this);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(dp(8), 0, dp(16), 0);
-        toolbar.setBackgroundColor(Color.WHITE);
-
-        Button backButton = new Button(this);
-        backButton.setText("‹");
-        backButton.setTextSize(28);
-        backButton.setAllCaps(false);
-        backButton.setMinWidth(dp(48));
-        backButton.setMinHeight(dp(48));
-        backButton.setPadding(0, 0, 0, 0);
-        backButton.setBackgroundColor(Color.TRANSPARENT);
-        backButton.setContentDescription("العودة إلى GitBuild");
-
-        TextView title = new TextView(this);
-        title.setText("GitHub");
-        title.setTextSize(16);
-        title.setTextColor(Color.rgb(35, 39, 47));
-        toolbar.addView(backButton, new LinearLayout.LayoutParams(dp(48), dp(52)));
-        toolbar.addView(title, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        final WebView browser = new WebView(this);
-        WebSettings settings = browser.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
-        settings.setJavaScriptCanOpenWindowsAutomatically(false);
-        settings.setSupportMultipleWindows(false);
-        browser.setBackgroundColor(Color.WHITE);
-        CookieManager cookies = CookieManager.getInstance();
-        cookies.setAcceptCookie(true);
-        cookies.setAcceptThirdPartyCookies(browser, true);
-        browser.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !isAllowedGithubVerificationNavigation(request.getUrl());
-            }
-
-            @Override
-            @SuppressWarnings("deprecation")
-            public boolean shouldOverrideUrlLoading(WebView view, String targetUrl) {
-                return !isAllowedGithubVerificationNavigation(Uri.parse(targetUrl));
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String pageUrl) {
-                continueGithubLoginToDevicePage(view);
-            }
-        });
-
-        container.addView(toolbar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
-        container.addView(browser, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        dialog.setContentView(container);
-        dialog.setCancelable(true);
-        dialog.setCanceledOnTouchOutside(false);
-        dialog.setOnDismissListener(ignored -> {
-            if (githubVerificationWebView == browser) {
-                githubVerificationWebView = null;
-                clearGithubLoginRedirectState();
-            }
-            if (githubVerificationDialog == dialog) githubVerificationDialog = null;
-            ViewGroup parent = (ViewGroup) browser.getParent();
-            if (parent != null) parent.removeView(browser);
-            browser.stopLoading();
-            browser.destroy();
-        });
-        backButton.setOnClickListener(view -> dialog.dismiss());
-
-        githubVerificationDialog = dialog;
-        githubVerificationWebView = browser;
-        setGithubLoginRedirectState(redirectAfterLogin, userCode,
-                verificationUri, verificationUriComplete);
-        dialog.show();
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.WHITE));
-            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-        }
-        browser.loadUrl(initialUrl);
-    }
-
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    private void dismissGithubVerificationDialog() {
-        runOnUiThread(() -> {
-            Dialog dialog = githubVerificationDialog;
-            if (dialog != null && dialog.isShowing()) dialog.dismiss();
-        });
     }
 
     private void notifyGithubPending(int generation, String message) {
@@ -768,12 +588,22 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             if (web == null || githubFlowGeneration.get() != generation) return;
             String status = event.optString("status", "");
-            if ("connected".equals(status) || "error".equals(status)) {
-                dismissGithubVerificationDialog();
-            }
             String javascript = "if(window.__gitBuildGithubFlow){window.__gitBuildGithubFlow(JSON.parse(" + quoted + "));}";
-            web.evaluateJavascript(javascript, null);
+            if ("connected".equals(status)) {
+                web.evaluateJavascript(javascript, ignored -> bringAppToForeground());
+            } else {
+                web.evaluateJavascript(javascript, null);
+            }
         });
+    }
+
+    private void bringAppToForeground() {
+        if (activityResumed || isFinishing()) return;
+        try {
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(intent);
+        } catch (Exception ignored) { }
     }
 
     /** يلتقط روابط blob التي ينشئها التطبيق ويحوّلها إلى ملف محفوظ في التنزيلات. */
@@ -1342,6 +1172,18 @@ public class MainActivity extends Activity {
         } else {
             super.onBackPressed();
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        activityResumed = true;
+    }
+
+    @Override
+    protected void onPause() {
+        activityResumed = false;
+        super.onPause();
     }
 
     @Override

@@ -85,24 +85,26 @@ test("APK editor and Android file bridge allow large APKs with chunked native sa
   assert.match(activity, /finishFileSave/);
 });
 
-test("GitHub device verification is opened only in the in-app WebView", () => {
+test("GitHub device verification always opens in the user's external browser", () => {
   const openMethod = activity.match(/private void openGithubVerification\(String rawUri\) \{[\s\S]*?\n    \}/);
   assert.ok(openMethod, "openGithubVerification method exists");
-  assert.match(openMethod[0], /showGithubVerificationDialog/);
-  assert.doesNotMatch(openMethod[0], /startActivity\s*\(/);
-  assert.match(activity, /private void showGithubVerificationDialog\(String url\)/);
-  assert.match(activity, /browser\.setWebViewClient\(new WebViewClient\(\)/);
-  assert.match(activity, /private boolean isAllowedGithubVerificationNavigation\(Uri uri\)/);
+  assert.match(openMethod[0], /launchGithubBrowser/);
+  assert.doesNotMatch(openMethod[0], /WebView|Dialog/);
+  assert.match(activity, /new Intent\(Intent\.ACTION_VIEW, Uri\.parse\(url\)\)/);
+  assert.match(activity, /intent\.addCategory\(Intent\.CATEGORY_BROWSABLE\)/);
+  assert.match(activity, /buildGithubDevicePageUri\(String userCode, String verificationUri,[\s\S]*?verificationUriComplete\)/);
+  assert.match(activity, /if \("connected"\.equals\(status\)\) \{\s*web\.evaluateJavascript\(javascript, ignored -> bringAppToForeground\(\)\)/);
+  assert.doesNotMatch(activity, /githubVerificationWebView|githubVerificationDialog|showGithubVerificationDialog/);
 });
 
-test("GitHub social sign-in uses the same in-app WebView and redirects to device verification", () => {
-  assert.match(activity, /public void openGithubSignup\(final String userCode, final String verificationUri,[\s\S]*?showGithubSignupDialog/);
-  assert.match(activity, /showGithubWebDialog\("https:\/\/github\.com\/signup", true/);
-  assert.match(activity, /onPageFinished\(WebView view, String pageUrl\)[\s\S]*?continueGithubLoginToDevicePage\(view\)/);
-  assert.match(activity, /githubLoginVerificationUriComplete/);
-  assert.match(activity, /appendQueryParameter\("user_code", githubLoginUserCode\)/);
-  assert.match(html, /openGithubSignup\(\s*githubUserCode, githubVerificationUri, githubVerificationUriComplete\)/);
+test("Google sign-in opens GitHub in the external browser without an in-app account picker", () => {
+  assert.match(activity, /public void openGithubSignup\(\)[\s\S]*?openGithubSignupInBrowser/);
+  assert.match(activity, /private void openGithubSignupInBrowser\(\)[\s\S]*?launchGithubBrowser\("https:\/\/github\.com\/signup"\)/);
+  assert.doesNotMatch(activity, /AccountManager|chooseGoogleAccount|REQ_GOOGLE_ACCOUNT/);
+  assert.match(html, /window\.GitBuildBridge\.openGithubSignup\(\)/);
+  assert.match(html, /openGithubVerificationUri\(\s*githubVerificationUri, githubUserCode, githubVerificationUriComplete\)/);
   assert.match(html, /window\.GitBuildBridge\.startGithubDeviceFlow\(window\.__gbToken\)/);
+  assert.doesNotMatch(html, /githubSignupPending|__gitBuildGoogleAccountSelected/);
 });
 
 test("update prompt contains only its title, version, and two action buttons", () => {
