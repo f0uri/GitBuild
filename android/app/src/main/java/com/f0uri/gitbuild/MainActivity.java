@@ -53,6 +53,8 @@ public class MainActivity extends Activity {
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
         settings.setTextZoom(100);
+        // يجعل الواجهة تعرف أنها داخل تطبيق أندرويد لتُلغي إطار الهاتف والمحاكاة.
+        settings.setUserAgentString(settings.getUserAgentString() + " GitBuildApp");
 
         web.setBackgroundColor(0xFF0B0E13);
 
