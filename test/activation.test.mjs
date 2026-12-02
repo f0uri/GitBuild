@@ -55,7 +55,7 @@ test("activation uses the exact API URL and POST JSON contract", async () => {
   });
   vm.runInContext(activationHelpers, context);
 
-  const result = await context.gbActivationRequest("GB-OWNER-1234");
+  const result = await context.gbActivationRequest("  gb-owner-1234  ");
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, expectedActivationUrl);
   assert.equal(requests[0].options.method, "POST");

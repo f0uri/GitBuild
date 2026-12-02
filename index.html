@@ -1070,7 +1070,7 @@
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/><path d="M5 3h5v5H5zM14 3h5v5h-5z"/></svg>
               </div>
               <b>اختر ملف APK لفك محتوياته محليًا</b>
-              <p>استبدل الملفات أو حرّر النصوص، ثم أعد تجميع الملف وتوقيعه بهذا الجهاز. الحد الحالي 32 MiB.</p>
+              <p>استبدل الملفات أو حرّر النصوص، ثم أعد تجميع الملف وتوقيعه بهذا الجهاز. الحد الأقصى 500 MiB.</p>
             </div>
             <div class="apk-workspace" id="apkWorkspace" hidden>
               <div class="glass-soft sign-note" style="margin-top:14px">
@@ -1121,8 +1121,7 @@
               </button>
               <button class="setrow" id="appUpdateRow" type="button">
                 <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5"/><path d="M4.9 16a8 8 0 0 0 13.8 2.1L20 16"/><path d="M4 17v-5h5"/><path d="M19.1 8A8 8 0 0 0 5.3 5.9L4 8"/></svg></span>
-                <div><b>تحديث التطبيق</b><span id="appCurrentVersion">النسخة الحالية · —</span><span id="appUpdateStatusText">يفحص GitHub عند فتح التطبيق</span></div>
-                <span class="code-pill pill-free" id="appUpdateBadge">تلقائي</span>
+                <div><b>تحديث التطبيق</b><span id="appCurrentVersion">النسخة الحالية · —</span><span id="appUpdateStatusText"></span></div>
               </button>
               <button class="setrow" type="button" id="btnDisconnect" style="color:var(--danger)">
                 <span class="sic3" style="color:var(--danger)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg></span>
@@ -1140,6 +1139,7 @@
               <h3 style="margin:0;font-size:20px">إعدادات المالك</h3>
             </div>
             <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
+              <h4 style="margin:14px 16px 6px;font-size:14px">الأجهزة المتصلة</h4>
               <div id="devicesList"></div>
             </div>
             <div class="glass" style="padding:16px;border-radius:22px;margin-top:14px">
@@ -1178,24 +1178,21 @@
           </button>
         </nav>
 
-        <!-- OAuth sheet -->
+        <!-- نافذة ربط GitHub المختصرة -->
         <div class="sheet-veil" id="sheetVeil"></div>
-        <div class="sheet" id="oauthSheet" role="dialog" aria-modal="true" aria-label="تفويض GitHub">
-          <div class="grab" aria-hidden="true"></div>
-          <div class="gh-head">
-            <span class="avatar avatar-photo" aria-hidden="true">GH</span>
-            <div><h3>ربط حساب GitHub الحقيقي</h3><p>github.com · Device Flow أصلي على Android</p></div>
+        <div class="sheet" id="oauthSheet" role="dialog" aria-modal="true" aria-labelledby="githubAuthTitle">
+          <div class="gh-head" style="margin:0">
+            <h3 id="githubAuthTitle" style="margin:0">ربط حساب GitHub</h3>
           </div>
-          <p style="margin:12px 0;font-size:13px;line-height:1.8;color:var(--ink-2)">سيُطلب منك إدخال رمز مؤقت في GitHub والموافقة على الصلاحيات. يرسل Android رمز الوصول مباشرةً إلى Worker ليُخزّن مشفّرًا دون كشفه لواجهة الويب.</p>
-          <div id="githubAuthPanel" hidden style="margin:12px 0;padding:16px;border-radius:18px;background:var(--soft-bg);border:1px solid var(--soft-brd);text-align:center">
-            <div style="font-size:12px;color:var(--ink-2);margin-bottom:8px">أدخل هذا الرمز في صفحة GitHub</div>
-            <b id="githubUserCode" style="display:block;font:700 24px 'IBM Plex Mono',monospace;direction:ltr;letter-spacing:2px"></b>
-            <div id="githubAuthStatus" style="font-size:12px;color:var(--ink-2);margin-top:9px">بانتظار موافقتك في GitHub…</div>
-            <button class="btn btn-ghost" id="btnOpenGitHubAuth" type="button" style="margin-top:12px;min-height:44px">فتح صفحة التحقق في GitHub</button>
+          <div id="githubAuthPanel" hidden style="margin:14px 0 0;padding:14px;border-radius:18px;background:var(--soft-bg);border:1px solid var(--soft-brd)">
+            <div style="display:flex;align-items:center;justify-content:center;gap:10px">
+              <b id="githubUserCode" style="font:700 24px 'IBM Plex Mono',monospace;direction:ltr;letter-spacing:2px"></b>
+              <button class="mini-btn neutral" id="btnCopyGithubCode" type="button">نسخ الكود</button>
+            </div>
           </div>
           <div class="row2" style="margin-top:14px">
             <button class="btn btn-ghost" id="btnCancelAuth" type="button">إلغاء</button>
-            <button class="btn btn-gold" id="btnAuthorize" type="button">بدء الربط</button>
+            <button class="btn btn-gold" id="btnAuthorize" type="button">ربط</button>
           </div>
         </div>
 
@@ -1483,7 +1480,7 @@
   var GB_ACTIVATION_ENDPOINT = "https://gitbuild-activation.mansouriyoussef070.workers.dev/activate";
   function gbActivationRequest(code){
     var body = {
-      code: String(code || ""),
+      code: String(code || "").trim().toUpperCase(),
       device_id: gbDeviceId(),
       device_name: gbDeviceName()
     };
@@ -1706,8 +1703,6 @@
     if(connectButton) connectButton.hidden = connected;
     var disconnectButton = $("#btnDisconnect");
     if(disconnectButton) disconnectButton.disabled = !connected;
-    var modalName = $("#githubAuthStatus");
-    if(modalName && connected) modalName.textContent = "تم الربط بالحساب @" + account.login;
     validate();
   }
   function gbLoadGithubStatus(){
@@ -1722,10 +1717,12 @@
     if(!gbApi() || !window.__gbToken){ toast("تحقق من كود التفعيل واتصال الإنترنت أولًا"); return; }
     cancelGithubPolling();
     $("#githubAuthPanel").hidden = true;
+    $("#githubUserCode").textContent = "";
     githubVerificationUri = "";
     $("#btnAuthorize").disabled = false;
-    $("#btnAuthorize").textContent = connected ? "تغيير حساب GitHub" : "بدء الربط";
-    $("#githubAuthStatus").textContent = "ستظهر هنا تعليمات التفويض بعد بدء الربط.";
+    $("#btnAuthorize").textContent = "ربط";
+    $("#btnCancelAuth").textContent = "إلغاء";
+    $("#btnCopyGithubCode").textContent = "نسخ الكود";
     veil.classList.add("open"); sheet.classList.add("open");
   }
   function closeSheet(){ veil.classList.remove("open"); sheet.classList.remove("open"); }
@@ -1761,38 +1758,35 @@
   }
   window.__gitBuildGithubFlow = function(event){
     if(!event || typeof event !== "object") return;
-    var status = $("#githubAuthStatus");
     var button = $("#btnAuthorize");
     if(event.status === "device_code"){
       githubFlowActive = true;
       githubVerificationUri = event.verificationUri || "https://github.com/login/device";
       $("#githubUserCode").textContent = event.userCode || "—";
-      $("#githubAuthStatus").textContent = "الرمز صالح لمدة " + Math.ceil(Number(event.expiresIn || 900) / 60) + " دقيقة";
       $("#githubAuthPanel").hidden = false;
+      $("#btnCancelAuth").textContent = "إلغاء الربط";
       button.disabled = false;
-      button.textContent = "فتح GitHub وإدخال الرمز";
+      button.textContent = "ربط";
       return;
     }
-    if(event.status === "pending"){
-      if(status) status.textContent = event.message || "بانتظار موافقتك في GitHub…";
-      return;
-    }
+    if(event.status === "pending") return;
     if(event.status === "connected"){
       var account = event.account || {};
       if(account.login) completeGithubConnection(account);
       else {
         githubFlowActive = false;
-        if(status) status.textContent = "لم يعِد خادم التفعيل اسم الحساب";
         button.disabled = false;
+        button.textContent = "ربط";
+        toast("لم يعِد خادم التفعيل اسم الحساب");
       }
       return;
     }
     if(event.status === "error"){
       githubFlowActive = false;
-      if(status) status.textContent = event.message || "لم يكتمل ربط GitHub";
-      toast(event.message || "لم يكتمل ربط GitHub");
       button.disabled = false;
-      button.textContent = "بدء الربط من جديد";
+      button.textContent = "ربط";
+      $("#btnCancelAuth").textContent = "إلغاء";
+      toast(event.message || "لم يكتمل ربط GitHub");
     }
   };
   function openGithubVerification(){
@@ -1800,14 +1794,47 @@
     try {
       if(window.GitBuildBridge && window.GitBuildBridge.openGithubVerificationUri){
         window.GitBuildBridge.openGithubVerificationUri(githubVerificationUri);
-        $("#githubAuthStatus").textContent = "أدخل الرمز في GitHub؛ يستطلع Android حالة الموافقة تلقائيًا.";
-        $("#btnAuthorize").disabled = true;
-        $("#btnAuthorize").textContent = "بانتظار موافقتك في GitHub…";
       } else {
         toast("ربط GitHub متاح داخل تطبيق Android فقط");
       }
     } catch(e){ toast("تعذّر فتح صفحة GitHub للتحقق"); }
   }
+  function flashGithubCodeCopied(){
+    var copyButton = $("#btnCopyGithubCode");
+    copyButton.textContent = "تم النسخ";
+    clearTimeout(copyGithubCodeTimer);
+    copyGithubCodeTimer = setTimeout(function(){
+      if(copyButton) copyButton.textContent = "نسخ الكود";
+    }, 1600);
+  }
+  function fallbackCopyGithubCode(code){
+    var field = document.createElement("textarea");
+    field.value = code;
+    field.setAttribute("readonly", "readonly");
+    field.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+    document.body.appendChild(field);
+    field.select();
+    var copied = false;
+    try { copied = document.execCommand("copy"); } catch(e){}
+    field.remove();
+    if(copied) flashGithubCodeCopied();
+    else toast("تعذّر نسخ الكود");
+  }
+  var copyGithubCodeTimer = null;
+  $("#btnCopyGithubCode").addEventListener("click", function(){
+    var code = String($("#githubUserCode").textContent || "").trim();
+    if(!code) return;
+    try {
+      if(window.GitBuildBridge && window.GitBuildBridge.copyToClipboard
+          && window.GitBuildBridge.copyToClipboard(code)){
+        flashGithubCodeCopied();
+        return;
+      }
+    } catch(e){}
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(code).then(flashGithubCodeCopied).catch(function(){ fallbackCopyGithubCode(code); });
+    } else fallbackCopyGithubCode(code);
+  });
   $("#btnAuthorize").addEventListener("click", function(){
     if(githubFlowActive){ openGithubVerification(); return; }
     if(!gbApi() || !window.__gbToken){ toast("انتهت جلسة التفعيل — أعد تفعيل التطبيق"); return; }
@@ -1817,20 +1844,19 @@
     }
     cancelGithubPolling();
     $("#githubAuthPanel").hidden = true;
+    $("#btnCancelAuth").textContent = "إلغاء";
     githubFlowActive = true;
     $("#btnAuthorize").disabled = true;
-    $("#btnAuthorize").innerHTML = '<span class="spin" style="border-color:rgba(46,33,3,.3);border-top-color:#2e2103"></span> جارٍ بدء التفويض على Android…';
-    $("#githubAuthStatus").textContent = "يتصل Android مباشرة بخدمة GitHub Device Flow…";
+    $("#btnAuthorize").textContent = "ربط";
     try {
       window.GitBuildBridge.startGithubDeviceFlow(window.__gbToken);
     } catch(e){
       githubFlowActive = false;
       $("#btnAuthorize").disabled = false;
-      $("#btnAuthorize").textContent = "بدء الربط من جديد";
+      $("#btnAuthorize").textContent = "ربط";
       toast("تعذّر بدء تفويض GitHub على Android");
     }
   });
-  $("#btnOpenGitHubAuth").addEventListener("click", openGithubVerification);
   $("#btnDisconnect").addEventListener("click", function(){
     if(!gbApi() || !window.__gbToken){ toast("انتهت جلسة التطبيق — أعد التفعيل أولًا"); return; }
     gbServerCall("/github/disconnect", {}).then(function(res){
@@ -1864,8 +1890,8 @@
   var apkEditorText = $("#apkEditorText");
   var apkZip = null, apkSource = null, apkTextPath = "", apkReplacePath = "";
   var apkDirtyPaths = new Set(), apkBusy = false;
-  var MAX_APK_BYTES = 32 * 1024 * 1024;
-  var MAX_APK_UNCOMPRESSED_BYTES = 128 * 1024 * 1024;
+  var MAX_APK_BYTES = 500 * 1024 * 1024;
+  var MAX_APK_UNCOMPRESSED_BYTES = 500 * 1024 * 1024;
   var MAX_APK_ENTRIES = 20000;
   var MAX_APK_RENDERED_ROWS = 250;
   var APK_SIGNING_IDENTITY_KEY = "gitbuild.apk.signing.identity.v1";
@@ -2036,7 +2062,7 @@
       return;
     }
     if(source.size > MAX_APK_BYTES){
-      toast("الحد الحالي لحجم APK هو 32 MiB لتقليل استهلاك الذاكرة");
+      toast("الحد الأقصى لحجم APK هو 500 MiB");
       return;
     }
     setApkBusy(true);
@@ -2053,7 +2079,7 @@
         return total + (entry && entry._data ? Number(entry._data.uncompressedSize) || 0 : 0);
       }, 0);
       if(uncompressedSize > MAX_APK_UNCOMPRESSED_BYTES){
-        throw new Error("الحجم بعد فك الضغط يتجاوز 128 MiB؛ أوقفنا المعالجة لحماية الذاكرة");
+        throw new Error("الحجم بعد فك الضغط يتجاوز 500 MiB");
       }
       apkZip = loaded;
       apkSource = source;
@@ -2079,7 +2105,7 @@
   function replaceApkEntry(path, fileObject){
     if(!apkZip || !fileObject) return;
     if(fileObject.size > MAX_APK_BYTES){
-      toast("حجم الملف البديل يتجاوز حد 32 MiB");
+      toast("حجم الملف البديل يتجاوز حد 500 MiB");
       return;
     }
     setApkBusy(true);
@@ -2852,7 +2878,7 @@
   /* ---------- تحديث GitBuild نفسه من GitHub Releases ---------- */
   var updateState = null, updateRetryTimer = null;
   var updateVeil = $("#updateVeil"), updateSheet = $("#updateSheet");
-  var updateRow = $("#appUpdateRow"), updateStatusText = $("#appUpdateStatusText"), updateBadge = $("#appUpdateBadge");
+  var updateRow = $("#appUpdateRow"), updateStatusText = $("#appUpdateStatusText");
   var currentAppVersion = "نسخة الويب";
   try{
     if(window.GitBuildBridge && window.GitBuildBridge.getAppVersionInfo){
@@ -2860,12 +2886,8 @@
     }
   }catch(e){}
   $("#appCurrentVersion").textContent = "النسخة الحالية · " + currentAppVersion;
-  function setUpdateRow(text, badge, badgeClass){
+  function setUpdateRow(text){
     if(updateStatusText) updateStatusText.textContent = text;
-    if(updateBadge){
-      updateBadge.textContent = badge || "";
-      updateBadge.className = "code-pill " + (badgeClass || "pill-free");
-    }
   }
   function closeUpdatePrompt(){
     if(updateVeil) updateVeil.classList.remove("open");

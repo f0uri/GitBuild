@@ -1,14 +1,18 @@
 package com.f0uri.gitbuild;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,12 +22,20 @@ import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -41,6 +53,7 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -62,8 +75,18 @@ public class MainActivity extends Activity {
     private static final String GITHUB_CONNECT_URL = "https://gitbuild-activation.mansouriyoussef070.workers.dev/github/connect";
     private static final String GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
     private static final String GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
+    private static final long MAX_NATIVE_SAVE_BYTES = 600L * 1024L * 1024L;
 
     private WebView web;
+    private WebView githubVerificationWebView;
+    private Dialog githubVerificationDialog;
+    private final Object chunkedSaveLock = new Object();
+    private OutputStream chunkedSaveOutput;
+    private Uri chunkedSaveUri;
+    private File chunkedSaveFile;
+    private String chunkedSaveName;
+    private long chunkedSaveExpectedBytes;
+    private long chunkedSaveWrittenBytes;
     private ValueCallback<Uri[]> fileCallback;
     private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService githubExecutor = Executors.newSingleThreadExecutor();
@@ -176,6 +199,30 @@ public class MainActivity extends Activity {
             }
 
             @android.webkit.JavascriptInterface
+            public boolean beginFileSave(final String name, final long expectedBytes) {
+                return beginChunkedFileSave(name, expectedBytes);
+            }
+
+            @android.webkit.JavascriptInterface
+            public boolean appendFileSaveChunk(final String base64Chunk) {
+                return appendChunkedFileSave(base64Chunk);
+            }
+
+            @android.webkit.JavascriptInterface
+            public boolean finishFileSave(final boolean complete) {
+                return finishChunkedFileSave(complete);
+            }
+
+            @android.webkit.JavascriptInterface
+            public boolean copyToClipboard(final String text) {
+                if (text == null || text.trim().isEmpty()) return false;
+                ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (clipboard == null) return false;
+                runOnUiThread(() -> clipboard.setPrimaryClip(ClipData.newPlainText("GitHub code", text)));
+                return true;
+            }
+
+            @android.webkit.JavascriptInterface
             public void checkForUpdates() {
                 checkForLatestRelease();
             }
@@ -220,8 +267,12 @@ public class MainActivity extends Activity {
     }
 
     private boolean openExternal(Uri uri) {
-        String scheme = uri.getScheme();
-        if ("http".equals(scheme) || "https".equals(scheme)) {
+        if (isGithubDeviceFlowUri(uri)) {
+            openGithubVerification(uri.toString());
+            return true;
+        }
+        String scheme = uri == null ? null : uri.getScheme();
+        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 return true;
@@ -230,6 +281,15 @@ public class MainActivity extends Activity {
             }
         }
         return false;
+    }
+
+    private boolean isGithubDeviceFlowUri(Uri uri) {
+        if (uri == null || !"github.com".equalsIgnoreCase(uri.getHost())) return false;
+        String path = uri.getPath();
+        if (path != null && path.length() > 1 && path.endsWith("/")) {
+            path = path.substring(0, path.length() - 1);
+        }
+        return "/login/device".equalsIgnoreCase(path);
     }
 
     private void startNativeGithubDeviceFlow(String rawSessionToken) {
@@ -254,6 +314,7 @@ public class MainActivity extends Activity {
         Future<?> flow = activeGithubFlow;
         if (flow != null) flow.cancel(true);
         activeGithubFlow = null;
+        dismissGithubVerificationDialog();
     }
 
     private boolean isGithubFlowCurrent(int generation) {
@@ -451,13 +512,121 @@ public class MainActivity extends Activity {
         return "https://github.com/login/device";
     }
 
+    private boolean isAllowedGithubVerificationNavigation(Uri uri) {
+        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
+        String host = uri.getHost();
+        if (host == null) return false;
+        host = host.toLowerCase(Locale.ROOT);
+        return host.equals("github.com") || host.endsWith(".github.com")
+                || host.equals("githubassets.com") || host.endsWith(".githubassets.com")
+                || host.equals("githubusercontent.com") || host.endsWith(".githubusercontent.com");
+    }
+
     private void openGithubVerification(String rawUri) {
-        String safeUri = safeGithubVerificationUri(rawUri);
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(safeUri)));
-        } catch (ActivityNotFoundException error) {
-            Toast.makeText(this, "تعذّر فتح صفحة GitHub — افتح github.com/login/device يدويًا", Toast.LENGTH_LONG).show();
+        final String safeUri = safeGithubVerificationUri(rawUri);
+        runOnUiThread(() -> showGithubVerificationDialog(safeUri));
+    }
+
+    private void showGithubVerificationDialog(String url) {
+        if (isFinishing() || (Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
+        if (githubVerificationDialog != null && githubVerificationDialog.isShowing()
+                && githubVerificationWebView != null) {
+            githubVerificationWebView.loadUrl(url);
+            return;
         }
+
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackgroundColor(Color.WHITE);
+
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(8), 0, dp(16), 0);
+        toolbar.setBackgroundColor(Color.WHITE);
+
+        Button backButton = new Button(this);
+        backButton.setText("‹");
+        backButton.setTextSize(28);
+        backButton.setAllCaps(false);
+        backButton.setMinWidth(dp(48));
+        backButton.setMinHeight(dp(48));
+        backButton.setPadding(0, 0, 0, 0);
+        backButton.setBackgroundColor(Color.TRANSPARENT);
+        backButton.setContentDescription("العودة إلى GitBuild");
+
+        TextView title = new TextView(this);
+        title.setText("GitHub");
+        title.setTextSize(16);
+        title.setTextColor(Color.rgb(35, 39, 47));
+        toolbar.addView(backButton, new LinearLayout.LayoutParams(dp(48), dp(52)));
+        toolbar.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final WebView browser = new WebView(this);
+        WebSettings settings = browser.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        browser.setBackgroundColor(Color.WHITE);
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.setAcceptCookie(true);
+        cookies.setAcceptThirdPartyCookies(browser, true);
+        browser.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !isAllowedGithubVerificationNavigation(request.getUrl());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String targetUrl) {
+                return !isAllowedGithubVerificationNavigation(Uri.parse(targetUrl));
+            }
+        });
+
+        container.addView(toolbar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        container.addView(browser, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        dialog.setContentView(container);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnDismissListener(ignored -> {
+            if (githubVerificationWebView == browser) githubVerificationWebView = null;
+            if (githubVerificationDialog == dialog) githubVerificationDialog = null;
+            ViewGroup parent = (ViewGroup) browser.getParent();
+            if (parent != null) parent.removeView(browser);
+            browser.stopLoading();
+            browser.destroy();
+        });
+        backButton.setOnClickListener(view -> dialog.dismiss());
+
+        githubVerificationDialog = dialog;
+        githubVerificationWebView = browser;
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.WHITE));
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+        }
+        browser.loadUrl(url);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void dismissGithubVerificationDialog() {
+        runOnUiThread(() -> {
+            Dialog dialog = githubVerificationDialog;
+            if (dialog != null && dialog.isShowing()) dialog.dismiss();
+        });
     }
 
     private void notifyGithubPending(int generation, String message) {
@@ -485,6 +654,10 @@ public class MainActivity extends Activity {
         final String quoted = JSONObject.quote(event.toString());
         runOnUiThread(() -> {
             if (web == null || githubFlowGeneration.get() != generation) return;
+            String status = event.optString("status", "");
+            if ("connected".equals(status) || "error".equals(status)) {
+                dismissGithubVerificationDialog();
+            }
             String javascript = "if(window.__gitBuildGithubFlow){window.__gitBuildGithubFlow(JSON.parse(" + quoted + "));}";
             web.evaluateJavascript(javascript, null);
         });
@@ -500,15 +673,27 @@ public class MainActivity extends Activity {
                 + "var href=a.getAttribute('href')||'';"
                 + "if(href.indexOf('blob:')!==0)return;"
                 + "e.preventDefault();e.stopPropagation();"
+                + "var bridge=window.GitBuildBridge,name=a.getAttribute('download')||'file.bin';"
                 + "fetch(href).then(function(r){return r.blob();}).then(function(b){"
-                + "var fr=new FileReader();"
-                + "fr.onloadend=function(){"
-                + "var s=String(fr.result);var i=s.indexOf(',');"
-                + "GitBuildBridge.saveFile(a.getAttribute('download')||'file.bin',"
-                + "i>=0?s.substring(i+1):s);"
-                + "};"
-                + "fr.readAsDataURL(b);"
-                + "});"
+                + "if(bridge.beginFileSave&&bridge.appendFileSaveChunk&&bridge.finishFileSave){"
+                + "if(!bridge.beginFileSave(name,b.size))return;"
+                + "var offset=0,chunkSize=1048576;"
+                + "function writeNext(){"
+                + "if(offset>=b.size){bridge.finishFileSave(true);return;}"
+                + "var end=Math.min(offset+chunkSize,b.size),fr=new FileReader();"
+                + "fr.onerror=function(){bridge.finishFileSave(false);};"
+                + "fr.onload=function(){"
+                + "var dataUrl=String(fr.result||''),comma=dataUrl.indexOf(',');"
+                + "if(comma<0||!bridge.appendFileSaveChunk(dataUrl.substring(comma+1))){bridge.finishFileSave(false);return;}"
+                + "offset=end;setTimeout(writeNext,0);"
+                + "};fr.readAsDataURL(b.slice(offset,end));"
+                + "}writeNext();return;"
+                + "}"
+                + "var fr=new FileReader();fr.onloadend=function(){"
+                + "var dataUrl=String(fr.result||''),comma=dataUrl.indexOf(',');"
+                + "bridge.saveFile(name,comma>=0?dataUrl.substring(comma+1):dataUrl);"
+                + "};fr.readAsDataURL(b);"
+                + "}).catch(function(){if(bridge.finishFileSave)bridge.finishFileSave(false);});"
                 + "},true);"
                 + "})();";
         web.evaluateJavascript(js, null);
@@ -821,20 +1006,161 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String sanitizeDownloadName(String name) {
+        String safeName = name == null ? "" : name.replaceAll("[^A-Za-z0-9._-]", "_");
+        return safeName.isEmpty() ? "gitbuild-file" : safeName;
+    }
+
+    private String downloadMimeType(String name) {
+        return name != null && name.toLowerCase(Locale.ROOT).endsWith(".apk")
+                ? "application/vnd.android.package-archive" : "application/octet-stream";
+    }
+
+    private void showSaveMessage(String message) {
+        runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show());
+    }
+
+    private void clearChunkedSaveStateLocked() {
+        chunkedSaveOutput = null;
+        chunkedSaveUri = null;
+        chunkedSaveFile = null;
+        chunkedSaveName = null;
+        chunkedSaveExpectedBytes = 0L;
+        chunkedSaveWrittenBytes = 0L;
+    }
+
+    private void abortChunkedFileSaveLocked() {
+        try { if (chunkedSaveOutput != null) chunkedSaveOutput.close(); } catch (Exception ignored) { }
+        Uri uri = chunkedSaveUri;
+        File file = chunkedSaveFile;
+        clearChunkedSaveStateLocked();
+        if (uri != null) {
+            try { getContentResolver().delete(uri, null, null); } catch (Exception ignored) { }
+        }
+        if (file != null && file.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
+    }
+
+    private boolean beginChunkedFileSave(String name, long expectedBytes) {
+        if (expectedBytes < 0 || expectedBytes > MAX_NATIVE_SAVE_BYTES) {
+            showSaveMessage("حجم الملف يتجاوز حد الحفظ على Android (600 MiB)");
+            return false;
+        }
+        synchronized (chunkedSaveLock) {
+            if (chunkedSaveOutput != null) abortChunkedFileSaveLocked();
+            String safeName = sanitizeDownloadName(name);
+            Uri uri = null;
+            File file = null;
+            OutputStream output = null;
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.Downloads.MIME_TYPE, downloadMimeType(safeName));
+                    values.put(MediaStore.Downloads.RELATIVE_PATH,
+                            Environment.DIRECTORY_DOWNLOADS + "/GitBuild");
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) throw new IOException("تعذّر إنشاء الملف");
+                    output = getContentResolver().openOutputStream(uri, "w");
+                    if (output == null) throw new IOException("تعذّر فتح الملف");
+                } else {
+                    File directory = new File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                            "GitBuild");
+                    if (!directory.exists() && !directory.mkdirs()) throw new IOException("تعذّر إنشاء مجلد التنزيلات");
+                    file = new File(directory, safeName);
+                    output = new FileOutputStream(file, false);
+                }
+                chunkedSaveOutput = output;
+                chunkedSaveUri = uri;
+                chunkedSaveFile = file;
+                chunkedSaveName = safeName;
+                chunkedSaveExpectedBytes = expectedBytes;
+                chunkedSaveWrittenBytes = 0L;
+                return true;
+            } catch (Exception error) {
+                try { if (output != null) output.close(); } catch (Exception ignored) { }
+                if (uri != null) {
+                    try { getContentResolver().delete(uri, null, null); } catch (Exception ignored) { }
+                }
+                if (file != null && file.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    file.delete();
+                }
+                showSaveMessage("تعذّر بدء حفظ الملف: " + String.valueOf(error.getMessage()));
+                return false;
+            }
+        }
+    }
+
+    private boolean appendChunkedFileSave(String base64Chunk) {
+        synchronized (chunkedSaveLock) {
+            if (chunkedSaveOutput == null || base64Chunk == null) return false;
+            try {
+                byte[] data = Base64.decode(base64Chunk, Base64.NO_WRAP);
+                if (data.length > chunkedSaveExpectedBytes - chunkedSaveWrittenBytes) {
+                    abortChunkedFileSaveLocked();
+                    showSaveMessage("تجاوزت بيانات التنزيل الحجم المتوقع");
+                    return false;
+                }
+                chunkedSaveOutput.write(data);
+                chunkedSaveWrittenBytes += data.length;
+                return true;
+            } catch (Exception error) {
+                abortChunkedFileSaveLocked();
+                showSaveMessage("تعذّر حفظ جزء من الملف: " + String.valueOf(error.getMessage()));
+                return false;
+            }
+        }
+    }
+
+    private boolean finishChunkedFileSave(boolean complete) {
+        synchronized (chunkedSaveLock) {
+            if (chunkedSaveOutput == null) return false;
+            if (!complete || chunkedSaveWrittenBytes != chunkedSaveExpectedBytes) {
+                abortChunkedFileSaveLocked();
+                showSaveMessage("لم يكتمل حفظ الملف؛ أُزيل الملف الجزئي");
+                return false;
+            }
+            try {
+                chunkedSaveOutput.flush();
+                chunkedSaveOutput.close();
+                chunkedSaveOutput = null;
+                String savedName = chunkedSaveName;
+                if (chunkedSaveUri != null) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    if (getContentResolver().update(chunkedSaveUri, values, null, null) <= 0) {
+                        throw new IOException("تعذّر إكمال حفظ الملف في التنزيلات");
+                    }
+                }
+                clearChunkedSaveStateLocked();
+                showSaveMessage("حُفظ في التنزيلات/GitBuild: " + savedName);
+                return true;
+            } catch (Exception error) {
+                abortChunkedFileSaveLocked();
+                showSaveMessage("تعذّر إكمال حفظ الملف: " + String.valueOf(error.getMessage()));
+                return false;
+            }
+        }
+    }
+
     private void saveToDownloads(String name, String base64) {
         try {
+            long maxEncodedBytes = ((MAX_NATIVE_SAVE_BYTES + 2L) / 3L) * 4L;
+            if (base64 == null || base64.length() > maxEncodedBytes) {
+                throw new IOException("حجم الملف يتجاوز الحد المسموح");
+            }
             byte[] data = Base64.decode(base64, Base64.DEFAULT);
-            String safeName = name.replaceAll("[^A-Za-z0-9._-]", "_");
-            if (safeName.isEmpty()) safeName = "gitbuild-file";
-
-            String mimeType = safeName.toLowerCase().endsWith(".apk")
-                    ? "application/vnd.android.package-archive"
-                    : "application/octet-stream";
+            String safeName = sanitizeDownloadName(name);
 
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
-                values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+                values.put(MediaStore.Downloads.MIME_TYPE, downloadMimeType(safeName));
                 values.put(MediaStore.Downloads.RELATIVE_PATH,
                         Environment.DIRECTORY_DOWNLOADS + "/GitBuild");
                 Uri uri = getContentResolver().insert(
@@ -855,11 +1181,9 @@ public class MainActivity extends Activity {
                 }
             }
 
-            Toast.makeText(this, "حُفظ في التنزيلات/GitBuild: " + safeName,
-                    Toast.LENGTH_LONG).show();
+            showSaveMessage("حُفظ في التنزيلات/GitBuild: " + safeName);
         } catch (Exception e) {
-            Toast.makeText(this, "تعذّر حفظ الملف: " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            showSaveMessage("تعذّر حفظ الملف: " + e.getMessage());
         }
     }
 
@@ -910,6 +1234,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         cancelNativeGithubDeviceFlow();
+        synchronized (chunkedSaveLock) {
+            if (chunkedSaveOutput != null) abortChunkedFileSaveLocked();
+        }
         updateExecutor.shutdownNow();
         githubExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
