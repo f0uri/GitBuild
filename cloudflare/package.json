@@ -1,0 +1,17 @@
+{
+  "name": "gitbuild-activation",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker: server-side activation and real GitHub OAuth/API integration for GitBuild.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.mjs",
+    "hash-code": "node scripts/hash-code.mjs",
+    "new-code": "node scripts/new-code.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  }
+}

@@ -1,0 +1,309 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import worker from "../src/index.js";
+
+class MockKV {
+  constructor() { this.map = new Map(); }
+  async get(key, type) {
+    const value = this.map.get(key);
+    if (value === undefined) return null;
+    return type === "json" ? JSON.parse(value) : value;
+  }
+  async put(key, value) {
+    this.map.set(key, typeof value === "string" ? value : JSON.stringify(value));
+  }
+  async delete(key) { this.map.delete(key); }
+}
+
+function makeEnv() {
+  return {
+    KV: new MockKV(),
+    JWT_SECRET: "test-jwt-secret-change-this",
+    CODE_PEPPER: "test-code-pepper-change-this",
+    TOKEN_ENCRYPTION_KEY: "test-encryption-key-change-this",
+    GITHUB_CLIENT_ID: "Iv1.test-client-id",
+    GITHUB_SCOPE: "repo workflow",
+  };
+}
+
+function codeId(pepper, code) {
+  const normalized = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return crypto.createHmac("sha256", pepper).update(normalized).digest("base64url");
+}
+
+async function issueActivation(env, code, deviceId, role = "owner") {
+  const id = codeId(env.CODE_PEPPER, code);
+  await env.KV.put(`code:${id}`, JSON.stringify({ role }));
+  const response = await worker.fetch(new Request("https://worker.test/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": `activation-${deviceId}` },
+    body: JSON.stringify({ code, deviceId }),
+  }), env);
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  return body.token;
+}
+
+function authorized(token, path, { method = "GET", body } = {}) {
+  const headers = { Authorization: `Bearer ${token}` };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  return new Request(`https://worker.test${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+function jsonResponse(data, status = 200) {
+  return new Response(status === 204 ? null : JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function withFetch(stub, fn) {
+  const old = globalThis.fetch;
+  globalThis.fetch = stub;
+  return Promise.resolve().then(fn).finally(() => { globalThis.fetch = old; });
+}
+
+test("health reports worker and OAuth configuration", async () => {
+  const env = makeEnv();
+  const response = await worker.fetch(new Request("https://worker.test/health"), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true,
+    service: "gitbuild-activation",
+    githubConfigured: true,
+  });
+});
+
+test("server activation binds a code to one device and verifies JWT", async () => {
+  const env = makeEnv();
+  const token = await issueActivation(env, "GB-OWNER-TEST", "dev-device-0001");
+  const verify = await worker.fetch(authorized(token, "/verify", { method: "POST", body: {} }), env);
+  assert.equal(verify.status, 200);
+  assert.equal((await verify.json()).valid, true);
+
+  const other = await worker.fetch(new Request("https://worker.test/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "other-device" },
+    body: JSON.stringify({ code: "GB-OWNER-TEST", deviceId: "dev-device-0002" }),
+  }), env);
+  assert.equal(other.status, 403);
+
+  const id = codeId(env.CODE_PEPPER, "GB-OWNER-TEST");
+  await env.KV.put(`code:${id}`, JSON.stringify({ role: "user" }));
+  const staleOwner = await worker.fetch(authorized(token, "/verify", { method: "POST", body: {} }), env);
+  assert.equal(staleOwner.status, 401);
+});
+
+test("rejects invalid activation and missing auth", async () => {
+  const env = makeEnv();
+  const invalid = await worker.fetch(new Request("https://worker.test/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "invalid-code" },
+    body: JSON.stringify({ code: "GB-NOT-FOUND", deviceId: "dev-device-0001" }),
+  }), env);
+  assert.equal(invalid.status, 401);
+
+  const unauthenticated = await worker.fetch(new Request("https://worker.test/github/status"), env);
+  assert.equal(unauthenticated.status, 401);
+});
+
+test("GitHub Device Flow stores encrypted token server-side", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-oauth-1";
+  const token = await issueActivation(env, "GB-OAUTH-TEST", deviceId);
+  let accessTokenPolls = 0;
+
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    if (url === "https://github.com/login/device/code") {
+      assert.equal(init.method, "POST");
+      return jsonResponse({
+        device_code: "short-lived-device-secret",
+        user_code: "ABCD-EFGH",
+        verification_uri: "https://github.com/login/device",
+        expires_in: 900,
+        interval: 5,
+      });
+    }
+    if (url === "https://github.com/login/oauth/access_token") {
+      accessTokenPolls++;
+      return jsonResponse({ access_token: "gho-test-super-secret", scope: "repo,workflow", token_type: "bearer" });
+    }
+    if (url === "https://api.github.com/user") {
+      assert.match(new Headers(init.headers).get("Authorization"), /gho-test-super-secret/);
+      return jsonResponse({ login: "actual-user", id: 123, avatar_url: "https://avatars.example/user.png", html_url: "https://github.com/actual-user" });
+    }
+    throw new Error(`Unexpected URL ${url}`);
+  }, async () => {
+    const start = await worker.fetch(authorized(token, "/github/device/start", { method: "POST", body: {} }), env);
+    assert.equal(start.status, 200);
+    const startBody = await start.json();
+    assert.equal(startBody.userCode, "ABCD-EFGH");
+    assert.ok(startBody.flowId);
+
+    const firstPoll = await worker.fetch(authorized(token, "/github/device/poll", { method: "POST", body: { flowId: startBody.flowId } }), env);
+    assert.equal((await firstPoll.json()).status, "connected");
+    assert.equal(accessTokenPolls, 1);
+
+    const status = await worker.fetch(authorized(token, "/github/status"), env);
+    const statusBody = await status.json();
+    assert.equal(statusBody.connected, true);
+    assert.equal(statusBody.account.login, "actual-user");
+
+    const connectionEntry = [...env.KV.map.entries()].find(([key]) => key.startsWith("github:"));
+    assert.ok(connectionEntry);
+    assert.equal(connectionEntry[1].includes("gho-test-super-secret"), false);
+  });
+});
+
+test("creates a real GitHub repo, commits ZIP and workflow, then dispatches Actions", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-build-1";
+  const token = await issueActivation(env, "GB-BUILD-TEST", deviceId);
+  const connectionId = crypto.createHmac("sha256", env.CODE_PEPPER).update(deviceId).digest("base64url");
+  await env.KV.put(`github:${connectionId}`, JSON.stringify({
+    token: "encrypted-test-placeholder",
+    login: "actual-user",
+    avatarUrl: "",
+    htmlUrl: "https://github.com/actual-user",
+    connectedAt: new Date().toISOString(),
+  }));
+  // Use a deterministic AES-GCM value by exercising the real Device Flow first is unnecessary here;
+  // the test below installs an encrypted connection using WebCrypto directly.
+  const iv = crypto.randomBytes(12);
+  const keyMaterial = await crypto.webcrypto.subtle.digest("SHA-256", Buffer.from(env.TOKEN_ENCRYPTION_KEY));
+  const aesKey = await crypto.webcrypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, ["encrypt"]);
+  const cipher = await crypto.webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, Buffer.from("gho-build-token"));
+  const ivB64 = iv.toString("base64url");
+  const cipherB64 = Buffer.from(cipher).toString("base64url");
+  await env.KV.put(`github:${connectionId}`, JSON.stringify({
+    token: `${ivB64}.${cipherB64}`,
+    login: "actual-user",
+    avatarUrl: "",
+    htmlUrl: "https://github.com/actual-user",
+    connectedAt: new Date().toISOString(),
+  }));
+
+  const zipBase64 = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x47, 0x69, 0x74, 0x42, 0x75, 0x69, 0x6c, 0x64]).toString("base64");
+  const requests = [];
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || "GET";
+    requests.push({ url, method, body: init.body });
+    if (url === "https://api.github.com/user/repos" && method === "POST") {
+      return jsonResponse({ name: "demo-app", full_name: "actual-user/demo-app", html_url: "https://github.com/actual-user/demo-app", private: true, default_branch: "main" }, 201);
+    }
+    if (url.includes("/contents/source.zip") && method === "PUT") return jsonResponse({ content: { path: "source.zip" } }, 201);
+    if (url.includes("/contents/.github/workflows/android.yml") && method === "PUT") return jsonResponse({ content: { path: ".github/workflows/android.yml" } }, 201);
+    if (url.includes("/actions/workflows/android.yml/dispatches") && method === "POST") return jsonResponse({}, 204);
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, async () => {
+    const invalidZip = await worker.fetch(authorized(token, "/github/build", {
+      method: "POST",
+      body: { repoName: "demo-app", private: true, zipBase64: Buffer.from("not a zip").toString("base64") },
+    }), env);
+    assert.equal(invalidZip.status, 400);
+    assert.equal(requests.length, 0);
+
+    const response = await worker.fetch(authorized(token, "/github/build", {
+      method: "POST",
+      body: { repoName: "demo-app", private: true, zipBase64 },
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(result));
+    assert.equal(result.repository.fullName, "actual-user/demo-app");
+    assert.equal(result.repository.private, true);
+    assert.equal(requests.length, 4);
+
+    const workflowRequest = requests.find(item => item.url.includes(".github/workflows/android.yml"));
+    assert.ok(workflowRequest);
+    const workflow = JSON.parse(workflowRequest.body);
+    const decodedWorkflow = Buffer.from(workflow.content, "base64").toString("utf8");
+    assert.match(decodedWorkflow, /workflow_dispatch/);
+    assert.match(decodedWorkflow, /assembleDebug/);
+    assert.match(decodedWorkflow, /output\/app-debug\.apk/);
+    assert.match(decodedWorkflow, /ROOT=""/);
+    assert.ok(decodedWorkflow.includes('if [ -z "$ROOT" ]; then'));
+    assert.ok(requests.some(item => item.url.includes("/actions/workflows/android.yml/dispatches")));
+  });
+});
+
+test("returns real workflow status, steps, and artifact metadata", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-status-1";
+  const token = await issueActivation(env, "GB-STATUS-TEST", deviceId);
+  const connectionId = crypto.createHmac("sha256", env.CODE_PEPPER).update(deviceId).digest("base64url");
+  const iv = crypto.randomBytes(12);
+  const keyMaterial = await crypto.webcrypto.subtle.digest("SHA-256", Buffer.from(env.TOKEN_ENCRYPTION_KEY));
+  const aesKey = await crypto.webcrypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, ["encrypt"]);
+  const cipher = await crypto.webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, Buffer.from("gho-status-token"));
+  await env.KV.put(`github:${connectionId}`, JSON.stringify({
+    token: `${iv.toString("base64url")}.${Buffer.from(cipher).toString("base64url")}`,
+    login: "actual-user",
+    connectedAt: new Date().toISOString(),
+  }));
+
+  await withFetch(async input => {
+    const url = String(input);
+    if (url.includes("/actions/workflows/android.yml/runs?")) {
+      return jsonResponse({ workflow_runs: [{ id: 987, run_number: 3, status: "completed", conclusion: "success", created_at: "2026-12-02T10:00:00Z", updated_at: "2026-12-02T10:02:00Z", html_url: "https://github.com/actual-user/demo-app/actions/runs/987" }] });
+    }
+    if (url.includes("/actions/runs/987/artifacts")) {
+      return jsonResponse({ artifacts: [{ id: 444, name: "GitBuild-apk", size_in_bytes: 1024, expired: false, expires_at: "2026-12-30T00:00:00Z" }] });
+    }
+    if (url.includes("/actions/runs/987/jobs?")) {
+      return jsonResponse({ jobs: [{ steps: [{ name: "Checkout uploaded project", status: "completed", conclusion: "success" }, { name: "Extract and build uploaded Android project", status: "completed", conclusion: "success" }] }] });
+    }
+    throw new Error(`Unexpected ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/build-status?repo=demo-app"), env);
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.state, "success");
+    assert.equal(result.run.id, 987);
+    assert.equal(result.jobs.length, 2);
+    assert.equal(result.artifact.id, 444);
+  });
+});
+
+test("streams the real GitHub Artifact ZIP through the Worker", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-artifact-1";
+  const token = await issueActivation(env, "GB-ARTIFACT-TEST", deviceId);
+  const connectionId = crypto.createHmac("sha256", env.CODE_PEPPER).update(deviceId).digest("base64url");
+  const iv = crypto.randomBytes(12);
+  const keyMaterial = await crypto.webcrypto.subtle.digest("SHA-256", Buffer.from(env.TOKEN_ENCRYPTION_KEY));
+  const aesKey = await crypto.webcrypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, ["encrypt"]);
+  const cipher = await crypto.webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, Buffer.from("gho-artifact-token"));
+  await env.KV.put(`github:${connectionId}`, JSON.stringify({
+    token: `${iv.toString("base64url")}.${Buffer.from(cipher).toString("base64url")}`,
+    login: "actual-user",
+    connectedAt: new Date().toISOString(),
+  }));
+
+  const artifactZip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x47, 0x69, 0x74, 0x42, 0x75, 0x69, 0x6c, 0x64]);
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const authorization = new Headers(init.headers).get("Authorization");
+    assert.equal(authorization, "Bearer gho-artifact-token");
+    if (url.includes("/actions/runs/987/artifacts")) {
+      return jsonResponse({ artifacts: [{ id: 444, name: "GitBuild-apk", expired: false }] });
+    }
+    if (url.includes("/actions/artifacts/444/zip")) {
+      return new Response(artifactZip, { status: 200, headers: { "Content-Type": "application/zip" } });
+    }
+    throw new Error(`Unexpected ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/artifact?repo=demo-app&runId=987"), env);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Content-Type"), "application/zip");
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.match(response.headers.get("Content-Disposition"), /demo-app-apk-artifact\.zip/);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), artifactZip);
+  });
+});

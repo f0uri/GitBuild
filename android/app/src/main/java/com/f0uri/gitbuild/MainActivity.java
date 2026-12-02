@@ -179,10 +179,14 @@ public class MainActivity extends Activity {
             String safeName = name.replaceAll("[^A-Za-z0-9._-]", "_");
             if (safeName.isEmpty()) safeName = "gitbuild-file";
 
+            String mimeType = safeName.toLowerCase().endsWith(".apk")
+                    ? "application/vnd.android.package-archive"
+                    : "application/octet-stream";
+
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
-                values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+                values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
                 values.put(MediaStore.Downloads.RELATIVE_PATH,
                         Environment.DIRECTORY_DOWNLOADS + "/GitBuild");
                 Uri uri = getContentResolver().insert(

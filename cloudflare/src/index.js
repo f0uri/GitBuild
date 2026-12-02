@@ -1,0 +1,783 @@
+/**
+ * GitBuild Cloudflare Worker
+ *
+ * Activation:
+ *   POST /activate
+ *   POST /verify
+ *
+ * GitHub Device Flow (the OAuth access token never leaves this Worker):
+ *   POST /github/device/start
+ *   POST /github/device/poll
+ *   GET  /github/status
+ *   POST /github/disconnect
+ *   GET  /github/repos
+ *   GET  /github/repos/check?name=...
+ *   POST /github/build        { repoName, private, zipBase64 }
+ *   GET  /github/build-status?repo=...
+ *   GET  /github/artifact?repo=...&runId=...
+ */
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const GH_API = "https://api.github.com";
+const GH_DEVICE_CODE_URL = "https://github.com/login/device/code";
+const GH_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
+const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type,Authorization",
+  "Access-Control-Expose-Headers": "Content-Disposition,Content-Length",
+  "Vary": "Origin",
+};
+
+const ANDROID_WORKFLOW = `name: GitBuild Android APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout uploaded project
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Extract and build uploaded Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f source.zip || { echo 'source.zip is missing'; exit 1; }
+          mkdir -p extracted
+          unzip -q source.zip -d extracted
+          ROOT=\"\"
+          while IFS= read -r file; do
+            ROOT=\"$(dirname \"$file\")\"
+            break
+          done < <(find extracted -maxdepth 8 -type f -name gradlew -print)
+          if [ -z \"$ROOT\" ]; then
+            while IFS= read -r file; do
+              ROOT=\"$(dirname \"$file\")\"
+              break
+            done < <(find extracted -maxdepth 8 -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -print)
+          fi
+          if [ -z \"$ROOT\" ]; then
+            echo 'No Android Gradle project found. The ZIP must contain gradlew or settings.gradle.'
+            exit 1
+          fi
+          echo \"Building project in $ROOT\"
+          if [ -f \"$ROOT/gradlew\" ]; then
+            chmod +x \"$ROOT/gradlew\"
+            (cd \"$ROOT\" && ./gradlew assembleDebug --no-daemon --stacktrace)
+          else
+            gradle -p \"$ROOT\" assembleDebug --no-daemon --stacktrace
+          fi
+          APK=\"$(find \"$ROOT\" -type f \\( -path '*/build/outputs/apk/debug/*.apk' -o -path '*/build/outputs/apk/*/debug/*.apk' \\) -print | sort | head -n 1)\"
+          if [ -z \"$APK\" ]; then
+            echo 'Gradle completed but no APK was found under build/outputs/apk.'
+            exit 1
+          fi
+          mkdir -p output
+          cp \"$APK\" output/app-debug.apk
+          ls -lh output/app-debug.apk
+      - name: Save APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GitBuild-apk
+          path: output/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+`;
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...CORS,
+      ...extraHeaders,
+    },
+  });
+}
+
+function b64(bytes) {
+  let out = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    out += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(out);
+}
+
+function b64url(bytes) {
+  return b64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromB64url(value) {
+  const normalized = String(value).replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function b64urlJson(value) {
+  return b64url(enc.encode(JSON.stringify(value)));
+}
+
+async function hmac(secret, value) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, enc.encode(value));
+  return b64url(new Uint8Array(signature));
+}
+
+async function signJwt(payload, secret) {
+  const header = b64urlJson({ alg: "HS256", typ: "JWT" });
+  const body = b64urlJson(payload);
+  const input = `${header}.${body}`;
+  return `${input}.${await hmac(secret, input)}`;
+}
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let result = 0;
+  for (let i = 0; i < a.length; i++) result |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return result === 0;
+}
+
+async function verifyJwt(token, secret) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 3) return null;
+  const [headerPart, bodyPart, signature] = parts;
+  const expected = await hmac(secret, `${headerPart}.${bodyPart}`);
+  if (!constantTimeEqual(signature, expected)) return null;
+
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(dec.decode(fromB64url(headerPart)));
+    payload = JSON.parse(dec.decode(fromB64url(bodyPart)));
+  } catch {
+    return null;
+  }
+  if (header.alg !== "HS256" || header.typ !== "JWT") return null;
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isInteger(payload.exp) || payload.exp <= now) return null;
+  if (!payload.sub || !payload.cid || !["owner", "user"].includes(payload.role)) return null;
+  return payload;
+}
+
+function normalizeCode(value) {
+  return String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function validDeviceId(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(value);
+}
+
+async function codeId(env, code) {
+  return hmac(env.CODE_PEPPER, normalizeCode(code));
+}
+
+async function storageId(env, value) {
+  return hmac(env.CODE_PEPPER, value);
+}
+
+function requireCoreConfig(env) {
+  return env.KV && env.JWT_SECRET && env.CODE_PEPPER && env.TOKEN_ENCRYPTION_KEY;
+}
+
+async function rateLimit(env, key, limit = 20) {
+  const minute = Math.floor(Date.now() / 60000);
+  const bucket = `rl:${await storageId(env, key)}:${minute}`;
+  const count = Number.parseInt((await env.KV.get(bucket)) || "0", 10);
+  if (count >= limit) return false;
+  await env.KV.put(bucket, String(count + 1), { expirationTtl: 120 });
+  return true;
+}
+
+async function encryptString(env, plaintext) {
+  const digest = await crypto.subtle.digest("SHA-256", enc.encode(env.TOKEN_ENCRYPTION_KEY));
+  const key = await crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(plaintext));
+  return `${b64url(iv)}.${b64url(new Uint8Array(encrypted))}`;
+}
+
+async function decryptString(env, packed) {
+  const [ivPart, dataPart] = String(packed || "").split(".");
+  if (!ivPart || !dataPart) throw new Error("Invalid encrypted value");
+  const digest = await crypto.subtle.digest("SHA-256", enc.encode(env.TOKEN_ENCRYPTION_KEY));
+  const key = await crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["decrypt"]);
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: fromB64url(ivPart) },
+    key,
+    fromB64url(dataPart)
+  );
+  return dec.decode(plaintext);
+}
+
+async function jsonBody(request) {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+
+async function authenticate(request, env) {
+  if (!requireCoreConfig(env)) return { error: "الخادم غير مهيأ بعد" };
+  const authorization = request.headers.get("Authorization") || "";
+  const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+  const payload = await verifyJwt(token, env.JWT_SECRET);
+  if (!payload) return { error: "انتهت جلسة التفعيل — أعد إدخال كود التفعيل", status: 401 };
+
+  const [record, binding] = await Promise.all([
+    env.KV.get(`code:${payload.cid}`, "json"),
+    env.KV.get(`bind:${payload.cid}`, "json"),
+  ]);
+  if (!record || record.disabled || record.role !== payload.role
+      || !binding || binding.deviceId !== payload.sub || binding.role !== payload.role) {
+    return { error: "تم إلغاء هذا التفعيل", status: 401 };
+  }
+  return { deviceId: payload.sub, codeId: payload.cid, role: payload.role };
+}
+
+async function activate(request, env) {
+  if (!requireCoreConfig(env)) return json({ error: "خادم التفعيل غير مهيأ بعد" }, 500);
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  if (!(await rateLimit(env, `activate:${ip}`, 20))) {
+    return json({ error: "محاولات كثيرة — انتظر دقيقة ثم أعد المحاولة" }, 429);
+  }
+
+  const body = await jsonBody(request);
+  if (!body) return json({ error: "طلب غير صالح" }, 400);
+  const normalized = normalizeCode(body.code);
+  const deviceId = String(body.deviceId || "").trim();
+  if (normalized.length < 6 || normalized.length > 80) return json({ error: "كود التفعيل غير صالح" }, 400);
+  if (!validDeviceId(deviceId)) return json({ error: "معرّف الجهاز غير صالح" }, 400);
+
+  const id = await codeId(env, normalized);
+  const record = await env.KV.get(`code:${id}`, "json");
+  if (!record || record.disabled || !["owner", "user"].includes(record.role)) {
+    return json({ error: "كود التفعيل غير صحيح" }, 401);
+  }
+
+  const bindingKey = `bind:${id}`;
+  const existing = await env.KV.get(bindingKey, "json");
+  if (existing && existing.deviceId !== deviceId) {
+    return json({ error: "هذا الكود مرتبط بجهاز آخر" }, 403);
+  }
+  if (!existing) {
+    await env.KV.put(bindingKey, JSON.stringify({
+      deviceId,
+      role: record.role,
+      boundAt: new Date().toISOString(),
+    }));
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const expiresIn = 3600;
+  const token = await signJwt({
+    sub: deviceId,
+    role: record.role,
+    cid: id,
+    iat: now,
+    exp: now + expiresIn,
+  }, env.JWT_SECRET);
+
+  return json({ token, role: record.role, expiresIn });
+}
+
+async function verifyActivation(request, env) {
+  const auth = await authenticate(request, env);
+  if (auth.error) return json({ valid: false, error: auth.error }, auth.status || 500);
+  const token = (request.headers.get("Authorization") || "").slice(7);
+  const payload = await verifyJwt(token, env.JWT_SECRET);
+  return json({ valid: true, role: payload.role, deviceId: payload.sub, exp: payload.exp });
+}
+
+function githubReady(env) {
+  return Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_ID !== "PASTE_OAUTH_APP_CLIENT_ID");
+}
+
+async function githubApi(accessToken, path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  headers.set("Accept", "application/vnd.github+json");
+  headers.set("Authorization", `Bearer ${accessToken}`);
+  headers.set("X-GitHub-Api-Version", "2022-11-28");
+  headers.set("User-Agent", "GitBuild-Cloudflare-Worker");
+  if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const response = await fetch(`${GH_API}${path}`, { ...options, headers });
+  let data = null;
+  if (response.status !== 204) {
+    try { data = await response.json(); } catch { data = null; }
+  }
+  if (!response.ok) {
+    const error = new Error(data && data.message ? data.message : `GitHub API returned ${response.status}`);
+    error.status = response.status;
+    error.data = data;
+    throw error;
+  }
+  return { response, data };
+}
+
+function githubError(error) {
+  if (error.status === 401) return json({ error: "انتهى إذن GitHub — افصل الحساب ثم اربطه من جديد" }, 401);
+  if (error.status === 403) {
+    return json({ error: "رفض GitHub العملية. تأكد من أذونات repo وworkflow ومن تفعيل GitHub Actions للحساب" }, 403);
+  }
+  if (error.status === 404) return json({ error: "المستودع أو البناء غير موجود في حساب GitHub المرتبط" }, 404);
+  if (error.status === 409) return json({ error: "المستودع غير جاهز بعد — حاول بعد لحظات" }, 409);
+  if (error.status === 422) return json({ error: error.message || "رفض GitHub البيانات المرسلة" }, 422);
+  return json({ error: "تعذّر تنفيذ الطلب عبر GitHub API", detail: error.status ? `HTTP ${error.status}` : "network" }, 502);
+}
+
+async function getGithubConnection(auth, env) {
+  const key = `github:${await storageId(env, auth.deviceId)}`;
+  const connection = await env.KV.get(key, "json");
+  if (!connection || !connection.token) return { key, connection: null };
+  try {
+    const accessToken = await decryptString(env, connection.token);
+    return { key, connection, accessToken };
+  } catch {
+    await env.KV.delete(key);
+    return { key, connection: null };
+  }
+}
+
+async function startDeviceFlow(request, env, auth) {
+  if (!githubReady(env)) return json({ error: "أضف GitHub OAuth App Client ID إلى wrangler.toml ثم انشر Worker" }, 503);
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  if (!(await rateLimit(env, `github-device:${ip}`, 10))) return json({ error: "محاولات ربط كثيرة — انتظر دقيقة" }, 429);
+
+  const form = new URLSearchParams({
+    client_id: env.GITHUB_CLIENT_ID,
+    scope: env.GITHUB_SCOPE || "repo workflow",
+  });
+  const response = await fetch(GH_DEVICE_CODE_URL, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+    body: form,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.device_code || !data.user_code) {
+    return json({ error: "لم يستطع GitHub بدء تفويض الجهاز", detail: data.error || `HTTP ${response.status}` }, 502);
+  }
+
+  const flowId = crypto.randomUUID();
+  const flowStorageKey = `ghflow:${await storageId(env, `${auth.deviceId}:${flowId}`)}`;
+  const expiresIn = Number(data.expires_in) || 900;
+  const interval = Math.max(5, Number(data.interval) || 5);
+  await env.KV.put(flowStorageKey, JSON.stringify({
+    deviceId: auth.deviceId,
+    deviceCode: await encryptString(env, data.device_code),
+    interval,
+    nextPollAt: 0,
+    expiresAt: Date.now() + expiresIn * 1000,
+  }), { expirationTtl: expiresIn + 60 });
+
+  return json({
+    flowId,
+    userCode: data.user_code,
+    verificationUri: data.verification_uri || "https://github.com/login/device",
+    expiresIn,
+    interval,
+  });
+}
+
+async function pollDeviceFlow(request, env, auth) {
+  if (!githubReady(env)) return json({ error: "خادم ربط GitHub غير مهيأ" }, 503);
+  const body = await jsonBody(request);
+  const flowId = String(body && body.flowId || "");
+  if (!/^[0-9a-f-]{36}$/i.test(flowId)) return json({ error: "جلسة التفويض غير صالحة" }, 400);
+
+  const flowStorageKey = `ghflow:${await storageId(env, `${auth.deviceId}:${flowId}`)}`;
+  const flow = await env.KV.get(flowStorageKey, "json");
+  if (!flow || flow.deviceId !== auth.deviceId) return json({ error: "انتهت جلسة ربط GitHub — ابدأ من جديد" }, 410);
+  if (Date.now() >= flow.expiresAt) {
+    await env.KV.delete(flowStorageKey);
+    return json({ error: "انتهت مدة رمز GitHub — ابدأ الربط من جديد" }, 410);
+  }
+  if (Date.now() < flow.nextPollAt) {
+    return json({ status: "pending", retryAfter: Math.max(1, Math.ceil((flow.nextPollAt - Date.now()) / 1000)) });
+  }
+
+  flow.nextPollAt = Date.now() + flow.interval * 1000;
+  await env.KV.put(flowStorageKey, JSON.stringify(flow), {
+    expirationTtl: Math.max(60, Math.ceil((flow.expiresAt - Date.now()) / 1000) + 60),
+  });
+
+  let deviceCode;
+  try {
+    deviceCode = await decryptString(env, flow.deviceCode);
+  } catch {
+    await env.KV.delete(flowStorageKey);
+    return json({ error: "تعذّر استكمال جلسة GitHub — ابدأ من جديد" }, 500);
+  }
+
+  const form = new URLSearchParams({
+    client_id: env.GITHUB_CLIENT_ID,
+    device_code: deviceCode,
+    grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+  });
+  const response = await fetch(GH_ACCESS_TOKEN_URL, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+    body: form,
+  });
+  const result = await response.json().catch(() => ({}));
+  if (result.error === "authorization_pending") return json({ status: "pending", retryAfter: flow.interval });
+  if (result.error === "slow_down") {
+    flow.interval += 5;
+    flow.nextPollAt = Date.now() + flow.interval * 1000;
+    await env.KV.put(flowStorageKey, JSON.stringify(flow), {
+      expirationTtl: Math.max(60, Math.ceil((flow.expiresAt - Date.now()) / 1000) + 60),
+    });
+    return json({ status: "pending", retryAfter: flow.interval });
+  }
+  if (result.error === "access_denied") {
+    await env.KV.delete(flowStorageKey);
+    return json({ error: "رفضت تفويض GitHub" }, 403);
+  }
+  if (result.error === "expired_token") {
+    await env.KV.delete(flowStorageKey);
+    return json({ error: "انتهت مدة رمز GitHub — ابدأ الربط من جديد" }, 410);
+  }
+  if (!response.ok || !result.access_token) {
+    return json({ error: "لم يكتمل تفويض GitHub", detail: result.error || `HTTP ${response.status}` }, 502);
+  }
+
+  const userResult = await githubApi(result.access_token, "/user");
+  const user = userResult.data;
+  if (!user || !user.login) return json({ error: "تعذّر التحقق من حساب GitHub" }, 502);
+
+  const connectionKey = `github:${await storageId(env, auth.deviceId)}`;
+  await env.KV.put(connectionKey, JSON.stringify({
+    token: await encryptString(env, result.access_token),
+    login: user.login,
+    id: user.id,
+    avatarUrl: user.avatar_url || "",
+    htmlUrl: user.html_url || `https://github.com/${user.login}`,
+    scopes: result.scope || "repo workflow",
+    connectedAt: new Date().toISOString(),
+  }));
+  await env.KV.delete(flowStorageKey);
+  return json({ status: "connected", account: {
+    login: user.login,
+    avatarUrl: user.avatar_url || "",
+    htmlUrl: user.html_url || `https://github.com/${user.login}`,
+  } });
+}
+
+async function githubStatus(request, env, auth) {
+  const { connection } = await getGithubConnection(auth, env);
+  if (!connection) return json({ connected: false });
+  return json({ connected: true, account: {
+    login: connection.login,
+    avatarUrl: connection.avatarUrl,
+    htmlUrl: connection.htmlUrl,
+    connectedAt: connection.connectedAt,
+  } });
+}
+
+async function disconnectGithub(request, env, auth) {
+  const { key } = await getGithubConnection(auth, env);
+  await env.KV.delete(key);
+  return json({ disconnected: true });
+}
+
+function validRepoName(name) {
+  return typeof name === "string" && name.length >= 2 && name.length <= 100
+    && /^[A-Za-z0-9_.-]+$/.test(name) && name !== "." && name !== "..";
+}
+
+async function listRepos(request, env, auth) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  try {
+    const result = await githubApi(accessToken,
+      "/user/repos?per_page=100&sort=updated&direction=desc&affiliation=owner%2Ccollaborator%2Corganization_member&type=all");
+    return json({ repos: (result.data || []).map(repo => ({
+      name: repo.name,
+      fullName: repo.full_name,
+      htmlUrl: repo.html_url,
+      private: Boolean(repo.private),
+      updatedAt: repo.updated_at,
+      defaultBranch: repo.default_branch,
+      description: repo.description || "",
+    })) });
+  } catch (error) {
+    return githubError(error);
+  }
+}
+
+async function checkRepoName(request, env, auth, url) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  const name = url.searchParams.get("name") || "";
+  if (!validRepoName(name)) return json({ available: false, error: "اسم المستودع غير صالح" }, 400);
+  try {
+    await githubApi(accessToken, `/repos/${encodeURIComponent(connection.login)}/${encodeURIComponent(name)}`);
+    return json({ available: false });
+  } catch (error) {
+    if (error.status === 404) return json({ available: true });
+    return githubError(error);
+  }
+}
+
+async function putRepoContent(accessToken, owner, repo, path, base64Content, message, branch) {
+  return githubApi(accessToken,
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ message, content: base64Content, branch }),
+    });
+}
+
+function encodeTextBase64(text) {
+  return b64(enc.encode(text));
+}
+
+function estimateBase64Bytes(value) {
+  const text = String(value || "").replace(/^data:[^,]*;base64,/i, "").replace(/\s/g, "");
+  if (!text || !/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) return { text, size: 0, valid: false };
+  const padding = text.endsWith("==") ? 2 : (text.endsWith("=") ? 1 : 0);
+  return { text, size: Math.floor(text.length * 3 / 4) - padding, valid: true };
+}
+
+async function startBuild(request, env, auth) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  if (!(await rateLimit(env, `github-build:${auth.deviceId}`, 5))) {
+    return json({ error: "وصلت إلى حد بدء البناء مؤقتًا — حاول بعد دقيقة" }, 429);
+  }
+
+  const body = await jsonBody(request);
+  if (!body) return json({ error: "تعذّر قراءة بيانات البناء" }, 400);
+  const repoName = String(body.repoName || "");
+  if (!validRepoName(repoName)) return json({ error: "اسم المستودع غير صالح" }, 400);
+  const source = estimateBase64Bytes(body.zipBase64);
+  if (!source.valid || source.size < 4 || !source.text.startsWith("UEs")) {
+    return json({ error: "ملف ZIP غير صالح أو فارغ — ارفع أرشيف ZIP حقيقيًا" }, 400);
+  }
+  if (source.size > MAX_SOURCE_BYTES) {
+    return json({ error: `حجم ZIP يتجاوز الحد الحالي (${Math.floor(MAX_SOURCE_BYTES / 1048576)} MiB)` }, 413);
+  }
+
+  let repo;
+  try {
+    const created = await githubApi(accessToken, "/user/repos", {
+      method: "POST",
+      body: JSON.stringify({
+        name: repoName,
+        description: "Android project uploaded with GitBuild",
+        private: Boolean(body.private),
+        auto_init: true,
+      }),
+    });
+    repo = created.data;
+  } catch (error) {
+    if (error.status === 422) return json({ error: "اسم المستودع مستخدم بالفعل أو لا يمكن إنشاؤه" }, 409);
+    return githubError(error);
+  }
+
+  const branch = repo.default_branch || "main";
+  const owner = connection.login;
+  try {
+    await putRepoContent(accessToken, owner, repoName, "source.zip", source.text,
+      "Upload Android project source with GitBuild", branch);
+    await putRepoContent(accessToken, owner, repoName, ".github/workflows/android.yml",
+      encodeTextBase64(ANDROID_WORKFLOW), "Add real Android APK workflow", branch);
+  } catch (error) {
+    return json({
+      error: "أُنشئ المستودع، لكن رفع ملف المشروع أو workflow لم يكتمل",
+      repository: repo.html_url,
+      actionsUrl: `${repo.html_url}/actions`,
+      detail: error.status ? `GitHub API HTTP ${error.status}` : "network",
+    }, error.status === 422 ? 413 : 502);
+  }
+
+  const requestedAt = new Date().toISOString();
+  const buildKey = `build:${await storageId(env, `${auth.deviceId}:${owner}:${repoName}`)}`;
+  await env.KV.put(buildKey, JSON.stringify({ requestedAt, runId: null, owner, repo: repoName }), { expirationTtl: 60 * 60 * 24 * 30 });
+  try {
+    await githubApi(accessToken,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/actions/workflows/android.yml/dispatches`,
+      { method: "POST", body: JSON.stringify({ ref: branch }) });
+  } catch (error) {
+    return json({
+      error: "تم رفع المشروع والـ workflow، لكن تعذّر تشغيل GitHub Actions. تحقق من إعدادات Actions وصلاحية workflow.",
+      repository: repo.html_url,
+      actionsUrl: `${repo.html_url}/actions`,
+      detail: error.status ? `GitHub API HTTP ${error.status}` : "network",
+    }, 502);
+  }
+
+  return json({
+    created: true,
+    repository: { name: repoName, fullName: repo.full_name, htmlUrl: repo.html_url, private: repo.private, branch },
+    actionsUrl: `${repo.html_url}/actions`,
+    sourceBytes: source.size,
+    state: "queued",
+  }, 201);
+}
+
+async function getWorkflowRuns(accessToken, owner, repo) {
+  const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/android.yml/runs?per_page=10`;
+  const result = await githubApi(accessToken, path);
+  return result.data && Array.isArray(result.data.workflow_runs) ? result.data.workflow_runs : [];
+}
+
+async function buildStatus(request, env, auth, url) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  const repoName = url.searchParams.get("repo") || "";
+  if (!validRepoName(repoName)) return json({ error: "اسم المستودع غير صالح" }, 400);
+  const buildKey = `build:${await storageId(env, `${auth.deviceId}:${connection.login}:${repoName}`)}`;
+  const buildInfo = await env.KV.get(buildKey, "json");
+  try {
+    const runs = await getWorkflowRuns(accessToken, connection.login, repoName);
+    let run = null;
+    if (buildInfo && buildInfo.runId) run = runs.find(candidate => candidate.id === buildInfo.runId) || null;
+    if (!run && buildInfo && buildInfo.requestedAt) {
+      const marker = Date.parse(buildInfo.requestedAt) - 10000;
+      run = runs.find(candidate => Date.parse(candidate.created_at) >= marker) || null;
+    }
+    if (!run) run = runs[0] || null;
+    if (!run) return json({ state: "queued", run: null, actionsUrl: `https://github.com/${connection.login}/${repoName}/actions` });
+
+    if (buildInfo && !buildInfo.runId) {
+      buildInfo.runId = run.id;
+      await env.KV.put(buildKey, JSON.stringify(buildInfo), { expirationTtl: 60 * 60 * 24 * 30 });
+    }
+
+    let artifact = null;
+    if (run.status === "completed" && run.conclusion === "success") {
+      try {
+        const artifacts = await githubApi(accessToken,
+          `/repos/${encodeURIComponent(connection.login)}/${encodeURIComponent(repoName)}/actions/runs/${run.id}/artifacts`);
+        const found = (artifacts.data && artifacts.data.artifacts || []).find(item => item.name === "GitBuild-apk" && !item.expired);
+        if (found) artifact = { id: found.id, name: found.name, sizeInBytes: found.size_in_bytes, expiresAt: found.expires_at };
+      } catch { /* status remains available if listing artifacts is temporarily unavailable */ }
+    }
+
+    let jobs = [];
+    if (run.id) {
+      try {
+        const jobResult = await githubApi(accessToken,
+          `/repos/${encodeURIComponent(connection.login)}/${encodeURIComponent(repoName)}/actions/runs/${run.id}/jobs?per_page=50`);
+        jobs = (jobResult.data && jobResult.data.jobs || []).flatMap(job =>
+          (job.steps || []).map(step => ({
+            name: step.name,
+            status: step.status,
+            conclusion: step.conclusion,
+            startedAt: step.started_at,
+            completedAt: step.completed_at,
+          }))
+        );
+      } catch { /* workflow status can still be shown without per-step details */ }
+    }
+
+    return json({
+      state: run.status === "completed" ? (run.conclusion || "completed") : run.status,
+      run: {
+        id: run.id,
+        number: run.run_number,
+        status: run.status,
+        conclusion: run.conclusion,
+        createdAt: run.created_at,
+        updatedAt: run.updated_at,
+        htmlUrl: run.html_url,
+      },
+      jobs,
+      artifact,
+      actionsUrl: run.html_url,
+    });
+  } catch (error) {
+    return githubError(error);
+  }
+}
+
+async function downloadArtifact(request, env, auth, url) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  const repoName = url.searchParams.get("repo") || "";
+  const runId = url.searchParams.get("runId") || "";
+  if (!validRepoName(repoName) || !/^\d{1,20}$/.test(runId)) return json({ error: "بيانات تنزيل غير صالحة" }, 400);
+
+  try {
+    const artifactsResult = await githubApi(accessToken,
+      `/repos/${encodeURIComponent(connection.login)}/${encodeURIComponent(repoName)}/actions/runs/${runId}/artifacts`);
+    const artifact = (artifactsResult.data && artifactsResult.data.artifacts || []).find(item => item.name === "GitBuild-apk" && !item.expired);
+    if (!artifact) return json({ error: "لم يُعثر على APK جاهز. قد يكون البناء فشل أو انتهت مدة حفظ الـ artifact" }, 404);
+
+    const response = await fetch(`${GH_API}/repos/${encodeURIComponent(connection.login)}/${encodeURIComponent(repoName)}/actions/artifacts/${artifact.id}/zip`, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${accessToken}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "GitBuild-Cloudflare-Worker",
+      },
+    });
+    if (!response.ok) throw Object.assign(new Error(`Artifact download HTTP ${response.status}`), { status: response.status });
+    return new Response(response.body, {
+      status: 200,
+      headers: {
+        ...CORS,
+        "Content-Type": "application/zip",
+        "Content-Disposition": `attachment; filename="${repoName}-apk-artifact.zip"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (error) {
+    return githubError(error);
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (url.pathname === "/health" && request.method === "GET") {
+      return json({ ok: true, service: "gitbuild-activation", githubConfigured: githubReady(env) });
+    }
+    if (url.pathname === "/activate" && request.method === "POST") return activate(request, env);
+    if (url.pathname === "/verify" && request.method === "POST") return verifyActivation(request, env);
+
+    if (url.pathname.startsWith("/github/")) {
+      const auth = await authenticate(request, env);
+      if (auth.error) return json({ error: auth.error }, auth.status || 500);
+      if (url.pathname === "/github/device/start" && request.method === "POST") return startDeviceFlow(request, env, auth);
+      if (url.pathname === "/github/device/poll" && request.method === "POST") return pollDeviceFlow(request, env, auth);
+      if (url.pathname === "/github/status" && request.method === "GET") return githubStatus(request, env, auth);
+      if (url.pathname === "/github/disconnect" && request.method === "POST") return disconnectGithub(request, env, auth);
+      if (url.pathname === "/github/repos" && request.method === "GET") return listRepos(request, env, auth);
+      if (url.pathname === "/github/repos/check" && request.method === "GET") return checkRepoName(request, env, auth, url);
+      if (url.pathname === "/github/build" && request.method === "POST") return startBuild(request, env, auth);
+      if (url.pathname === "/github/build-status" && request.method === "GET") return buildStatus(request, env, auth, url);
+      if (url.pathname === "/github/artifact" && request.method === "GET") return downloadArtifact(request, env, auth, url);
+    }
+    return json({ error: "غير موجود" }, 404);
+  },
+};

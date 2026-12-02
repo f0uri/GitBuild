@@ -50,3 +50,18 @@ gradle :app:assembleDebug
 - `android/app/src/main/java/com/f0uri/gitbuild/MainActivity.java` — WebView + رفع الملفات + حفظ التنزيلات.
 - `android/app/src/main/assets/index.html` — يُنسخ من جذر المستودع تلقائيًا عند البناء.
 - `android/app/src/main/res/` — الأيقونات والثيم.
+## الربط الحقيقي بـ GitHub (مطلوب إعداد Cloudflare مرة واحدة)
+
+أزرار ربط GitHub ورفع ZIP وبناء APK تستخدم الآن Cloudflare Worker لتفويض GitHub الحقيقي وإنشاء مستودع وتشغيل Actions. لا يوجد token داخل APK، ولا رجوع إلى تفعيل محلي وهمي. **لن يعمل الربط حتى تنشر Worker وتضع عنوانه في `index.html`**.
+
+اتبع الخطوات التفصيلية في [`cloudflare/README.md`](cloudflare/README.md): أنشئ GitHub OAuth App مع Device Flow، وجهّز KV والأسرار في Cloudflare، ثم انشر Worker. ضع بعدها عنوانه في `window.GITBUILD_API` وأعد بناء APK عبر GitHub Actions.
+
+بعد الإعداد:
+
+1. فعّل التطبيق بكود موجود في Worker KV.
+2. اربط GitHub عبر رمز Device Flow الرسمي.
+3. اختر ZIP حتى **15 MiB** لمشروع Android Gradle حقيقي.
+4. ينشئ التطبيق مستودعًا في حسابك (خاص افتراضيًا ما لم تختر العام)، ويرفع ZIP وworkflow ويشغّل GitHub Actions.
+5. يعرض حالة البناء الفعلية ويتيح تنزيل APK Artifact (الاحتفاظ به 30 يومًا).
+
+الـ Workflow الحالي يُنتج APK Debug؛ توقيع Release الخاص وR8 وPlay Integrity ليست مهيأة في هذا التغيير.
