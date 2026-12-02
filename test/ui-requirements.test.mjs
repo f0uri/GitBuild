@@ -22,6 +22,11 @@ test("GitHub auth sheet includes code/copy/link/cancel and social sign-in contro
   assert.match(sheet, /id="btnAuthorize"[^>]*>ربط<\/button>/);
   assert.match(sheet, /id="btnCancelAuth"[^>]*>إلغاء<\/button>/);
   assert.match(sheet, /id="btnGoogleGithubLogin"[^>]*>[\s\S]*?تسجيل الدخول بجوجل[\s\S]*?<\/button>/);
+  const googleLoginButton = sheet.match(/<button class="btn btn-ghost" id="btnGoogleGithubLogin"[\s\S]*?<\/button>/)?.[0] || "";
+  assert.match(googleLoginButton, /<svg[^>]*viewBox="0 0 24 24"[^>]*aria-hidden="true"/);
+  for (const color of ["#4285F4", "#34A853", "#FBBC05", "#EA4335"]) {
+    assert.ok(googleLoginButton.includes(color), `Google logo color is missing: ${color}`);
+  }
   assert.equal([...sheet.matchAll(/<button\b/g)].length, 4, "copy, link, cancel, and social sign-in buttons exist in the sheet");
   for (const removed of [
     "Device Flow أصلي على Android",
