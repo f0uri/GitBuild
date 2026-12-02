@@ -40,6 +40,10 @@
   button,a,input,select,textarea,label,[role="button"],summary{-webkit-tap-highlight-color:transparent !important;tap-highlight-color:transparent}
   ::selection{background:rgba(201,150,46,.35);color:inherit}
   ::-moz-selection{background:rgba(201,150,46,.35);color:inherit}
+  /* app text is never selectable: pressing on any text must not select it
+     or pop up the system copy button — only real text fields stay editable */
+  .screen{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  .screen input,.screen textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
   input,textarea{caret-color:#C9962E}
   input::selection,textarea::selection{background:rgba(201,150,46,.35)}
   :focus{outline-color:#C9962E}
@@ -1148,7 +1152,7 @@
               </div>
               <button class="setrow" type="button" data-toast="مفتاح التوقيع محفوظ على هاتفك">
                 <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3"/><path d="M16 5l3 3"/></svg></span>
-                <div><b>توقيع الـ APK</b><span>بمفتاحك الخاص · تحديثات دون حذف</span></div>
+                <div><b>توقيع الـ APK</b></div>
                 <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></span>
               </button>
               <button class="setrow" type="button" id="btnTheme" role="switch" aria-checked="false">
@@ -1158,7 +1162,7 @@
               </button>
               <button class="setrow" type="button" id="btnSound" role="switch" aria-checked="true">
                 <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.6 5.4a9 9 0 0 1 0 13.2"/></svg></span>
-                <div><b>صوت النقر</b><span>صوت عند الضغط على الأزرار</span></div>
+                <div><b>صوت النقر</b></div>
                 <span class="switch snd on" aria-hidden="true"><i></i></span>
               </button>
             </div>
@@ -1174,21 +1178,21 @@
             <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px;margin-top:14px">
               <div class="setrow" style="cursor:default">
                 <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 13.5v2"/></svg></span>
-                <div><b>حماية المستودع</b><span>سرّ البناء وفحص المالك ومفتاح التوقيع كلها خارج المستودع — نسخة منه عند غيرك لا تعمل</span></div>
+                <div><b>حماية المستودع</b><span>الأسرار خارج المستودع</span></div>
                 <span class="code-pill pill-free">قوي</span>
               </div>
             </div>
 
-            <h3 class="sec-title">حفظ المشاريع والتطبيقات <small>يبقى حتى لو حُذف التطبيق</small></h3>
+            <h3 class="sec-title">حفظ المشاريع والتطبيقات</h3>
             <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
               <button class="setrow" type="button" id="btnAutoSave" role="switch" aria-checked="true">
                 <span class="sic3" style="color:var(--gold-txt);background:rgba(201,150,46,.12);border-color:rgba(201,150,46,.3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.6A4 4 0 0 0 6 19h11.5Z"/><path d="M12 12v9"/><path d="m8 17 4-4 4 4"/></svg></span>
-                <div><b>الحفظ التلقائي في GitHub</b><span>كل مشروع وتطبيق يُبنى يُحفظ فورًا في حسابك</span></div>
+                <div><b>الحفظ التلقائي في GitHub</b></div>
                 <span class="switch on" aria-hidden="true"><i></i></span>
               </button>
               <div class="setrow" style="cursor:default">
                 <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span>
-                <div><b>المشاريع المحفوظة</b><span id="backupCountText">لا توجد مشاريع محفوظة بعد — أول بناء سيُحفظ تلقائيًا</span></div>
+                <div><b>المشاريع المحفوظة</b><span id="backupCountText">لا شيء بعد</span></div>
                 <span class="code-pill pill-free" id="backupPill">مفعّل</span>
               </div>
               <div class="setrow" style="cursor:default">
@@ -1197,15 +1201,10 @@
               </div>
               <button class="setrow" type="button" id="btnRestoreProjects">
                 <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/></svg></span>
-                <div><b>استعادة المشاريع والتطبيقات</b><span>استرجاع كل ما بنيته من حساب GitHub</span></div>
+                <div><b>استعادة المشاريع والتطبيقات</b></div>
                 <span class="chev"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg></span>
               </button>
             </div>
-            <div class="glass-soft sign-note">
-              <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/><path d="m9 11.5 2 2 4-4.5"/></svg></span>
-              <div>حذف التطبيق من الهاتف لا يحذف شيئًا من مشاريعك: المستودعات وملفات الـ APK وكل إصداراتها تبقى في حسابك على GitHub، وتعود كاملة عند إعادة تثبيت التطبيق وربط الحساب نفسه.</div>
-            </div>
-
             <div id="ownerSettings" hidden style="margin-top:14px">
               <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
                 <button class="setrow" type="button" id="btnOwnerSettings">
@@ -1258,32 +1257,31 @@
               </button>
             </div>
 
-            <h3 class="sec-title">الأجهزة التي يعمل عليها التطبيق <small>للمالك فقط</small></h3>
+            <h3 class="sec-title">الأجهزة التي يعمل عليها التطبيق</h3>
             <div class="glass" style="padding:2px 0;overflow:hidden;border-radius:22px">
               <div id="devicesList"></div>
             </div>
-            <p style="margin:10px 4px 0;font-size:12.5px;line-height:1.9;color:var(--ink-2)">هذه القائمة لا تظهر إلا هنا داخل إعدادات المالك — لا يُعرض أي جهاز أو معرّفه على شاشة القفل أو في الإعدادات العامة. إيقاف جهاز يبقيه مقفلًا ولا يفتحه إلا كود المالك.</p>
 
             <h3 class="sec-title">حماية المستودع</h3>
             <div class="glass" style="padding:4px 16px;border-radius:22px">
               <div class="v-row done">
                 <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
-                <div style="flex:1;min-width:0"><b>سرّ البناء (BUILD_SECRET)</b><span class="sub">محفوظ في GitHub Secrets خارج المستودع — بدونه يتوقف أي بناء فورًا، حتى من نسخة كاملة للمستودع</span></div>
+                <div style="flex:1;min-width:0"><b>سرّ البناء (BUILD_SECRET)</b><span class="sub">في GitHub Secrets</span></div>
                 <span class="code-pill pill-used">مفعّل</span>
               </div>
               <div class="v-row done">
                 <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.6-3.4 3.2-5.2 6.5-5.2 1.2 0 2.3.3 3.2.8"/><path d="m15.5 17.5 2 2 3.5-4"/></svg></span>
-                <div style="flex:1;min-width:0"><b>فحص مالك المستودع</b><span class="sub">يفشل البناء تلقائيًا إذا شُغّل من حساب أو نسخة (Fork) ليست لك</span></div>
+                <div style="flex:1;min-width:0"><b>فحص مالك المستودع</b><span class="sub">من حسابك فقط</span></div>
                 <span class="code-pill pill-used">مفعّل</span>
               </div>
               <div class="v-row done">
                 <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3"/><path d="M16 5l3 3"/></svg></span>
-                <div style="flex:1;min-width:0"><b>مفتاح التوقيع الخاص</b><span class="sub">في GitHub Secrets فقط — لا يوجد داخل المستودع، فلا يستطيع غيرك توقيع تحديثات باسم تطبيقك</span></div>
+                <div style="flex:1;min-width:0"><b>مفتاح التوقيع الخاص</b><span class="sub">في GitHub Secrets</span></div>
                 <span class="code-pill pill-used">مفعّل</span>
               </div>
               <div class="v-row done">
                 <span class="v-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 8 21"/><path d="m16 3-2 18"/><path d="M3.5 9h17"/><path d="M3.5 15h17"/></svg></span>
-                <div style="flex:1;min-width:0"><b>أكواد التفعيل مجزّأة (Hash)</b><span class="sub">التطبيق يحمل بصمة الكود فقط — قراءة الكود المصدري أو فكّ الـ APK لا تكشف أي كود صالح</span></div>
+                <div style="flex:1;min-width:0"><b>أكواد التفعيل مجزّأة (Hash)</b><span class="sub">بصمة فقط</span></div>
                 <span class="code-pill pill-used">مفعّل</span>
               </div>
             </div>
@@ -2304,8 +2302,8 @@
   function updateBackupUI(){
     var countEl = $("#backupCountText");
     if(countEl) countEl.textContent = cloudLibrary.length
-      ? cloudLibrary.length + (cloudLibrary.length === 1 ? " مشروع محفوظ" : " مشاريع محفوظة") + " في حساب f0uri على GitHub"
-      : "لا توجد مشاريع محفوظة بعد — أول بناء سيُحفظ تلقائيًا";
+      ? cloudLibrary.length + (cloudLibrary.length === 1 ? " مشروع" : " مشاريع")
+      : "لا شيء بعد";
     var syncEl = $("#backupSyncText");
     if(syncEl) syncEl.textContent = lastSyncText;
     var pill = $("#backupPill");
