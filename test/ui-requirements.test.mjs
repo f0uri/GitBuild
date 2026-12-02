@@ -114,7 +114,7 @@ test("GitHub build failures show job, step, log tail, and a copy-details action"
   }
   assert.match(build, /آخر سطور سجل الخطوة/);
   assert.match(html, /var failureDetails = data\.failureDetails \|\| null/);
-  assert.match(html, /showBuildError\(failureMessage, data\.actionsUrl, failureDetails\)/);
+  assert.match(html, /showBuildError\(failureMessage, data\.actionsUrl, failureDetails, true\)/);
   assert.match(html, /function renderFailureDetails\(details\)/);
   assert.match(html, /function copyFailureDetails\(\)/);
   assert.match(html, /window\.GitBuildBridge\.copyToClipboard\(text\)/);

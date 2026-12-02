@@ -2566,7 +2566,7 @@
     } else fallbackCopyFailureDetails(text);
   }
   $("#btnCopyFailureDetails").addEventListener("click", copyFailureDetails);
-  function showBuildError(message, actionsUrl, failureDetails){
+  function showBuildError(message, actionsUrl, failureDetails, isGithubRunFailure){
     building = false;
     $("#buildStateChip").textContent = "فشل";
     $("#buildStateChip").style.color = "var(--danger)";
@@ -2582,8 +2582,10 @@
       $("#fixText").textContent = failureDetails.log
         ? "فشل GitHub Actions. جُلب اسم المهمة والخطوة وآخر سطور السجل تلقائيًا."
         : "فشل GitHub Actions. جُلب اسم المهمة والخطوة، لكن سجل الخطوة غير متاح: " + (failureDetails.logMessage || "غير متاح مؤقتًا");
+    } else if(isGithubRunFailure){
+      $("#fixText").textContent = "لم يُرجع خادم GitBuild تفاصيل المهمة والسجل هذه المرة. أعد المحاولة بعد تحديث الخدمة أو بعد قليل.";
     } else {
-      $("#fixText").textContent = "تعذّر إكمال البناء. أعد المحاولة؛ وإذا فشل GitHub Actions فستظهر تفاصيل المهمة والسجل هنا تلقائيًا.";
+      $("#fixText").textContent = "تعذّر إكمال البناء. أعد المحاولة وتحقق من إعدادات المشروع.";
     }
     if(actionsUrl) window.__gbActionsUrl = actionsUrl;
     toast(message || "فشل GitHub Actions");
@@ -2673,7 +2675,7 @@
         var failureMessage = failureDetails && failureDetails.stepName
           ? "فشل البناء في خطوة: " + failureDetails.stepName
           : "انتهى GitHub Actions بالحالة: " + state;
-        showBuildError(failureMessage, data.actionsUrl, failureDetails);
+        showBuildError(failureMessage, data.actionsUrl, failureDetails, true);
         return;
       } else {
         setStep(3, "active", "حالة البناء: " + state);
