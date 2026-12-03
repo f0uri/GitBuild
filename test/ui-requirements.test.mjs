@@ -4,6 +4,7 @@ import test from "node:test";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const activity = readFileSync(new URL("../android/app/src/main/java/com/f0uri/gitbuild/MainActivity.java", import.meta.url), "utf8");
+const worker = readFileSync(new URL("../cloudflare/src/index.js", import.meta.url), "utf8");
 
 function sectionBetween(startMarker, endMarker) {
   const start = html.indexOf(startMarker);
@@ -134,8 +135,61 @@ test("saved projects persist locally and rebuild through the authenticated GitBu
   assert.match(html, /var endpoint = "\/github\/rebuild"/);
   assert.match(html, /gbServerCall\(endpoint, body\)/);
   assert.match(html, /Authorization = "Bearer " \+ window\.__gbToken/);
-  assert.match(html, /repoName: repoName, zipBase64: zipBase64/);
+  assert.match(html, /var body = \{ repoName: repoName \}/);
+  assert.match(html, /if\(zipBase64\) body\.zipBase64 = zipBase64/);
   assert.match(html, /#repoNameTitle\[hidden\],[\s\S]*?#repoField\[hidden\]/);
+});
+
+test("saved repository editing offers ZIP update and an in-app file browser", () => {
+  const home = sectionBetween('<section class="page" id="page-home"', '<!-- ===== PAGE: build ===== -->');
+  assert.match(home, /id="savedProjectTarget"/);
+  assert.ok(home.includes('id="btnChooseRepoZip"'));
+  assert.ok(home.includes("<strong>رفع ملف ZIP</strong>"));
+  assert.ok(home.includes('id="btnOpenSavedRepoFiles"'));
+  assert.ok(home.includes("<strong>تعديل الملفات</strong>"));
+  assert.ok(home.includes('id="repoZipInput" accept=".zip,application/zip" hidden'));
+  assert.match(html, /if\(setFile\(zipFile\)\) startRealGitHubBuild\(project\.repoName, project, true, false\)/);
+  assert.match(html, /repoBrowserState\(repoName\)\.open = true/);
+  assert.ok(html.includes('showPage("page-projects");'));
+  assert.match(html, /loadRepoFiles\(repoName, false\)/);
+  assert.match(html, /#page-home\.saved-repo-edit-mode #dropzone/);
+  assert.match(worker, /function extractRepositoryZip\(archiveBytes\)/);
+  assert.match(worker, /async function commitRepositoryZip\(/);
+  assert.match(worker, /\/git\/trees/);
+  assert.match(worker, /updatedFiles: source \? updatedFiles : 0/);
+});
+
+test("saved repository browser offers per-file edit and replace actions, authenticated saves, and ZIP-free rebuild", () => {
+  const projects = sectionBetween('<section class="page" id="page-projects"', '<!-- ===== PAGE: store ===== -->');
+  for (const id of ["savedProjectsList", "repoUploadInput", "repoEditorText", "repoCommitMessage", "btnRepoEditorSave"]) {
+    assert.ok(html.includes(`id="${id}"`), `missing saved repository control ${id}`);
+  }
+  assert.match(html, /data-toggle-repo-files/);
+  assert.match(html, /data-repo-edit-file/);
+  assert.match(html, /data-repo-upload-file/);
+  assert.match(html, /edit\.textContent = "تحرير"/);
+  assert.match(html, /upload\.textContent = state\.uploadingPath === file\.path \? "جارٍ الرفع…" : "رفع ملف"/);
+  assert.match(html, /gbServerGet\("\/github\/files\?repo=" \+ encodeURIComponent\(repoName\)\)/);
+  assert.match(html, /gbServerGet\("\/github\/file\?repo=" \+ encodeURIComponent\(repoName\) \+ "&path=" \+ encodeURIComponent\(path\)\)/);
+  assert.match(html, /gbServerCall\("\/github\/file", \{ repo: target\.repo, path: target\.path, content: base64, message: message \}\)/);
+  assert.match(html, /function gbServerRequest\(path, method, body\)[\s\S]*?headers\.Authorization = "Bearer " \+ window\.__gbToken/);
+  assert.match(html, /data-rebuild-from-repo/);
+  assert.match(html, /startRealGitHubBuild\(projectToRebuild\.repoName, projectToRebuild, false\)/);
+  assert.match(html, /request\.projectZip \? readFileAsDataUrl\(request\.projectZip\)/);
+  assert.match(html, /if\(zipBase64\) body\.zipBase64 = zipBase64/);
+  assert.match(worker, /async function rebuildBuild[\s\S]*?const hasZip = body\.zipBase64 != null/);
+  assert.match(html, /browseFiles\.textContent = "تصفح ملفات المستودع"/);
+  assert.match(html, /rebuildFromRepo\.textContent = "إعادة بناء"/);
+});
+
+test("APK file edit remains local, is saved into the archive, and preserves binary XML handling", () => {
+  assert.match(html, /edit\.textContent = "تحرير"/);
+  assert.match(html, /function openApkTextEditor\(path\)[\s\S]*?GitBuildApkEditor\.readText\(apkZip, path\)/);
+  assert.match(html, /function saveApkTextEdit\(\)[\s\S]*?apkZip\.file\(apkTextPath, text/);
+  assert.match(html, /function replaceApkEntry\(path, fileObject\)[\s\S]*?apkZip\.file\(path, new Uint8Array\(buffer\)/);
+  assert.match(html, /function saveApkTextEdit\(\)[\s\S]*?markApkPathDirty\(changedPath\)/);
+  assert.match(html, /window\.GitBuildApkEditor\.signApk\(zipToSign, window\.forge, identity\)/);
+  assert.match(html, /GitBuildApkEditor\.isPotentialTextPath\(path\)/);
 });
 
 test("ZIP preflight checks Gradle wrapper, settings, manifest, and compares the last failure", () => {

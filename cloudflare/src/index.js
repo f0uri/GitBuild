@@ -12,8 +12,11 @@
  *   POST /github/disconnect
  *   GET  /github/repos
  *   GET  /github/repos/check?name=...
+ *   GET  /github/files?repo=...
+ *   GET  /github/file?repo=...&path=...
+ *   POST /github/file         { repo, path, content: base64, message }
  *   POST /github/build        { repoName, private, zipBase64 }
- *   POST /github/rebuild      { repoName, zipBase64 }
+ *   POST /github/rebuild      { repoName, zipBase64? }
  *   GET  /github/build-status?repo=...
  *   GET  /github/artifact?repo=...&runId=...
  */
@@ -24,6 +27,15 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 const GH_API = "https://api.github.com";
 const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
+const MAX_REPO_TEXT_FILE_BYTES = 1024 * 1024;
+const MAX_REPO_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_REPO_FILE_LIST = 3000;
+const MAX_REPO_ZIP_FILES = 500;
+const MAX_REPO_ZIP_ENTRIES = 600;
+const MAX_REPO_ZIP_UNCOMPRESSED_BYTES = 30 * 1024 * 1024;
+const MAX_REPO_ZIP_GIT_BLOBS = 40;
+const MAX_REPO_GIT_TREE_REQUEST_BYTES = 20 * 1024 * 1024;
+const MAX_REPO_GIT_INLINE_FILE_BYTES = 512 * 1024;
 const MAX_JOB_LOG_ARCHIVE_BYTES = 16 * 1024 * 1024;
 const MAX_STEP_LOG_BYTES = 4 * 1024 * 1024;
 const MAX_FAILURE_LOG_LINES = 50;
@@ -60,26 +72,50 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Extract and build uploaded Android project
+      - name: Build Android project from repository or ZIP
         shell: bash
         run: |
           set -euo pipefail
-          test -f source.zip || { echo 'source.zip is missing'; exit 1; }
-          mkdir -p extracted
-          unzip -q source.zip -d extracted
-          ROOT=\"\"
-          while IFS= read -r file; do
-            ROOT=\"$(dirname \"$file\")\"
-            break
-          done < <(find extracted -maxdepth 8 -type f -name gradlew -print)
-          if [ -z \"$ROOT\" ]; then
+          ROOT=""
+          if [ -f "$GITHUB_WORKSPACE/gradlew" ] || [ -f "$GITHUB_WORKSPACE/settings.gradle" ] || [ -f "$GITHUB_WORKSPACE/settings.gradle.kts" ]; then
+            ROOT="$GITHUB_WORKSPACE"
+          else
             while IFS= read -r file; do
-              ROOT=\"$(dirname \"$file\")\"
+              ROOT="$(dirname "$file")"
               break
-            done < <(find extracted -maxdepth 8 -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -print)
+            done < <(find "$GITHUB_WORKSPACE" -maxdepth 8 -type f -name gradlew -print)
+            if [ -z "$ROOT" ]; then
+              while IFS= read -r file; do
+                ROOT="$(dirname "$file")"
+                break
+              done < <(find "$GITHUB_WORKSPACE" -maxdepth 8 -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -print)
+            fi
+            if [ -z "$ROOT" ] && [ -f "$GITHUB_WORKSPACE/source.zip" ]; then
+              EXTRACTED_ROOT="$RUNNER_TEMP/gitbuild-source"
+              mkdir -p "$EXTRACTED_ROOT"
+              unzip -q "$GITHUB_WORKSPACE/source.zip" -d "$EXTRACTED_ROOT"
+              while IFS= read -r -d '' file; do
+                relative="$(realpath --relative-to="$GITHUB_WORKSPACE" "$file")"
+                case "$relative" in
+                  source.zip|.github/workflows/android.yml|.git/*) continue ;;
+                esac
+                mkdir -p "$EXTRACTED_ROOT/$(dirname "$relative")"
+                cp -- "$file" "$EXTRACTED_ROOT/$relative"
+              done < <(find "$GITHUB_WORKSPACE" -path "$GITHUB_WORKSPACE/.git" -prune -o -type f -print0)
+              while IFS= read -r file; do
+                ROOT="$(dirname "$file")"
+                break
+              done < <(find "$EXTRACTED_ROOT" -maxdepth 8 -type f -name gradlew -print)
+              if [ -z "$ROOT" ]; then
+                while IFS= read -r file; do
+                  ROOT="$(dirname "$file")"
+                  break
+                done < <(find "$EXTRACTED_ROOT" -maxdepth 8 -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -print)
+              fi
+            fi
           fi
-          if [ -z \"$ROOT\" ]; then
-            echo 'No Android Gradle project found. The ZIP must contain gradlew or settings.gradle.'
+          if [ -z "$ROOT" ]; then
+            echo 'No Android Gradle project found. The repository or source.zip must contain gradlew or settings.gradle.'
             exit 1
           fi
           echo \"Building project in $ROOT\"
@@ -733,6 +769,184 @@ function validRepoName(name) {
     && /^[A-Za-z0-9_.-]+$/.test(name) && name !== "." && name !== "..";
 }
 
+function validRepoPath(path) {
+  if (typeof path !== "string" || !path || path.length > 1024 || path.startsWith("/")
+      || path.includes("\\") || /[\u0000-\u001f\u007f]/.test(path)) return false;
+  const parts = path.split("/");
+  return parts.every(part => part && part !== "." && part !== "..");
+}
+
+function decodeStandardBase64(value) {
+  if (typeof value !== "string") return null;
+  const text = value.replace(/\s/g, "");
+  if (text.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text)) return null;
+  try {
+    const binary = atob(text);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function repoEditorError(error) {
+  if (error && error.repoNotOwned) {
+    return json({ error: "لا يمكن تصفح أو تعديل أو إعادة بناء إلا مستودع تملكه في حساب GitHub المرتبط" }, 403);
+  }
+  if (error && (error.status === 400 || error.status === 413 || error.status === 415)) {
+    return json({ error: error.message || "تعذّر قراءة ملف المستودع" }, error.status);
+  }
+  return githubError(error);
+}
+
+async function getOwnedRepository(accessToken, owner, repoName) {
+  const result = await githubApi(accessToken,
+    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`);
+  const repository = result.data;
+  if (!repository || !repository.owner
+      || String(repository.owner.login || "").toLowerCase() !== owner.toLowerCase()) {
+    const error = new Error("repository_not_owned");
+    error.status = 403;
+    error.repoNotOwned = true;
+    throw error;
+  }
+  return repository;
+}
+
+async function listRepoFiles(request, env, auth, url) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  const repoName = url.searchParams.get("repo") || "";
+  if (!validRepoName(repoName)) return json({ error: "اسم المستودع غير صالح" }, 400);
+  try {
+    const repository = await getOwnedRepository(accessToken, connection.login, repoName);
+    const branch = repository.default_branch || "main";
+    const treeResult = await githubApi(accessToken,
+      `/repos/${encodeURIComponent(connection.login)}/${encodeURIComponent(repoName)}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+    const tree = Array.isArray(treeResult.data && treeResult.data.tree) ? treeResult.data.tree : [];
+    const allFiles = tree.filter(item => item && item.type === "blob" && typeof item.path === "string");
+    const files = allFiles.slice(0, MAX_REPO_FILE_LIST).map(item => ({
+      path: item.path,
+      size: Number.isFinite(Number(item.size)) ? Number(item.size) : null,
+      sha: typeof item.sha === "string" ? item.sha : "",
+    }));
+    return json({
+      repo: repository.name || repoName,
+      owner: connection.login,
+      defaultBranch: branch,
+      files,
+      truncated: Boolean(treeResult.data && treeResult.data.truncated) || allFiles.length > MAX_REPO_FILE_LIST,
+    });
+  } catch (error) {
+    return repoEditorError(error);
+  }
+}
+
+async function readRepoFile(request, env, auth, url) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  const repoName = url.searchParams.get("repo") || "";
+  const path = url.searchParams.get("path") || "";
+  if (!validRepoName(repoName)) return json({ error: "اسم المستودع غير صالح" }, 400);
+  if (!validRepoPath(path)) return json({ error: "مسار الملف غير صالح" }, 400);
+  try {
+    const repository = await getOwnedRepository(accessToken, connection.login, repoName);
+    const branch = repository.default_branch || "main";
+    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+    const result = await githubApi(accessToken,
+      `/repos/${encodeURIComponent(connection.login)}/${encodeURIComponent(repoName)}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`);
+    const file = result.data;
+    if (!file || file.type !== "file") {
+      const error = new Error("المسار المحدد ليس ملفًا نصيًا في المستودع");
+      error.status = 415;
+      throw error;
+    }
+    if (Number(file.size) > MAX_REPO_TEXT_FILE_BYTES) {
+      const error = new Error("الحد الأقصى لتحرير ملف المستودع هو 1 MiB");
+      error.status = 413;
+      throw error;
+    }
+    if (file.encoding !== "base64" || typeof file.content !== "string") {
+      const error = new Error("تعذّرت قراءة محتوى الملف؛ قد يكون ثنائيًا أو أكبر من حد GitHub API");
+      error.status = 415;
+      throw error;
+    }
+    const bytes = decodeStandardBase64(file.content);
+    if (!bytes || bytes.length > MAX_REPO_TEXT_FILE_BYTES) {
+      const error = new Error("محتوى الملف غير صالح أو يتجاوز حد 1 MiB");
+      error.status = bytes ? 413 : 415;
+      throw error;
+    }
+    let content;
+    try {
+      content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      const error = new Error("هذا الملف ليس نص UTF-8 قابلًا للتحرير داخل التطبيق");
+      error.status = 415;
+      throw error;
+    }
+    if (content.includes("\0")) {
+      const error = new Error("هذا الملف ثنائي ولا يمكن تحريره كنص");
+      error.status = 415;
+      throw error;
+    }
+    return json({ repo: repoName, path, content, sha: file.sha || "", size: bytes.length, branch });
+  } catch (error) {
+    return repoEditorError(error);
+  }
+}
+
+async function saveRepoFile(request, env, auth) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  if (!(await rateLimit(env, `github-file-save:${auth.deviceId}`, 20))) {
+    return json({ error: "وصلت إلى حد حفظ ملفات المستودع مؤقتًا — حاول بعد دقيقة" }, 429);
+  }
+  const body = await jsonBody(request);
+  if (!body) return json({ error: "تعذّر قراءة بيانات الملف" }, 400);
+  const repoName = String(body.repo || "");
+  const path = String(body.path || "");
+  if (!validRepoName(repoName)) return json({ error: "اسم المستودع غير صالح" }, 400);
+  if (!validRepoPath(path)) return json({ error: "مسار الملف غير صالح" }, 400);
+  if (typeof body.content !== "string"
+      || body.content.length > Math.ceil(MAX_REPO_UPLOAD_BYTES * 4 / 3) + 4) {
+    return json({ error: "الملف يتجاوز حد الرفع البالغ 15 MiB" }, 413);
+  }
+  const bytes = decodeStandardBase64(body.content);
+  if (!bytes) return json({ error: "محتوى الملف يجب أن يكون Base64 صالحًا" }, 400);
+  if (bytes.length > MAX_REPO_UPLOAD_BYTES) return json({ error: "الملف يتجاوز حد الرفع البالغ 15 MiB" }, 413);
+  const message = String(body.message || "").trim();
+  if (!message || message.length > 200) return json({ error: "رسالة الالتزام مطلوبة ويجب ألا تتجاوز 200 حرف" }, 400);
+
+  try {
+    const repository = await getOwnedRepository(accessToken, connection.login, repoName);
+    const branch = repository.default_branch || "main";
+    const sha = await getRepoContentSha(accessToken, connection.login, repoName, path, branch);
+    if (!sha) return json({ error: "الملف غير موجود في المستودع؛ أعد تحميل القائمة" }, 404);
+    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+    const result = await githubApi(accessToken,
+      `/repos/${encodeURIComponent(connection.login)}/${encodeURIComponent(repoName)}/contents/${encodedPath}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ message, content: b64(bytes), branch, sha }),
+      });
+    return json({
+      saved: true,
+      repo: repoName,
+      path,
+      branch,
+      sha: result.data && result.data.content && result.data.content.sha || "",
+      commit: result.data && result.data.commit ? {
+        sha: result.data.commit.sha || "",
+        htmlUrl: result.data.commit.html_url || "",
+      } : null,
+    });
+  } catch (error) {
+    return repoEditorError(error);
+  }
+}
+
 async function listRepos(request, env, auth) {
   const { connection, accessToken } = await getGithubConnection(auth, env);
   if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
@@ -800,6 +1014,221 @@ function estimateBase64Bytes(value) {
   if (!text || !/^[A-Za-z0-9+/]*={0,2}$/.test(text) || text.length % 4 !== 0) return { text, size: 0, valid: false };
   const padding = text.endsWith("==") ? 2 : (text.endsWith("=") ? 1 : 0);
   return { text, size: Math.floor(text.length * 3 / 4) - padding, valid: true };
+}
+
+function invalidRepositoryZip(message, status = 400) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function extractRepositoryZip(archiveBytes) {
+  const seenPaths = new Set();
+  let entryCount = 0;
+  let fileCount = 0;
+  let declaredBytes = 0;
+  let extracted;
+  try {
+    extracted = unzipSync(archiveBytes, {
+      filter(file) {
+        entryCount++;
+        if (entryCount > MAX_REPO_ZIP_ENTRIES) {
+          throw invalidRepositoryZip("يحتوي ZIP على عدد إدخالات أكبر من الحد الآمن (600)", 413);
+        }
+
+        const isDirectory = String(file.name || "").endsWith("/");
+        let path = String(file.name || "");
+        while (path.startsWith("./")) path = path.slice(2);
+        if (isDirectory && path.endsWith("/")) path = path.slice(0, -1);
+        if (!path && isDirectory) return false;
+        if (!validRepoPath(path) || /^[A-Za-z]:/.test(path)) {
+          throw invalidRepositoryZip("يحتوي ZIP على مسار ملف غير آمن أو غير صالح", 400);
+        }
+        if (path === "__proto__" || path === "constructor" || path === "prototype") {
+          throw invalidRepositoryZip("يحتوي ZIP على اسم ملف غير مدعوم", 400);
+        }
+        if (path.split("/").some(part => part.toLowerCase() === ".git")) return false;
+        if (isDirectory) return false;
+        if (file.compression !== 0 && file.compression !== 8) {
+          throw invalidRepositoryZip("صيغة ضغط أحد ملفات ZIP غير مدعومة؛ استخدم Store أو Deflate", 415);
+        }
+        if (!Number.isSafeInteger(file.originalSize) || file.originalSize < 0) {
+          throw invalidRepositoryZip("حجم أحد ملفات ZIP غير صالح", 400);
+        }
+        if (seenPaths.has(path)) {
+          throw invalidRepositoryZip("يحتوي ZIP على مسار مكرر: " + path, 400);
+        }
+        if (fileCount >= MAX_REPO_ZIP_FILES) {
+          throw invalidRepositoryZip("يتجاوز ZIP الحد الأقصى البالغ 500 ملف", 413);
+        }
+        declaredBytes += file.originalSize;
+        if (declaredBytes > MAX_REPO_ZIP_UNCOMPRESSED_BYTES) {
+          throw invalidRepositoryZip("حجم ملفات ZIP بعد فك الضغط يتجاوز الحد الآمن البالغ 30 MiB", 413);
+        }
+        seenPaths.add(path);
+        fileCount++;
+        return true;
+      },
+    });
+  } catch (error) {
+    if (error && [400, 413, 415].includes(error.status)) throw error;
+    throw invalidRepositoryZip("ملف ZIP غير صالح أو تعذّر فك ضغطه", 400);
+  }
+
+  const entries = Object.keys(extracted).map(path => ({ path, bytes: extracted[path] }));
+  const actualBytes = entries.reduce((total, entry) => total + entry.bytes.byteLength, 0);
+  if (!entries.length) throw invalidRepositoryZip("ملف ZIP لا يحتوي ملفات قابلة للتحديث", 400);
+  if (actualBytes > MAX_REPO_ZIP_UNCOMPRESSED_BYTES) {
+    throw invalidRepositoryZip("حجم ملفات ZIP بعد فك الضغط يتجاوز الحد الآمن البالغ 30 MiB", 413);
+  }
+  return entries;
+}
+
+function repoArchiveText(bytes) {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return text.includes("\0") ? null : text;
+  } catch {
+    return null;
+  }
+}
+
+function repoTreeEntries(files, placeholderSha = "0000000000000000000000000000000000000000") {
+  return files.map(file => file.useBlob
+    ? { path: file.path, mode: "100644", type: "blob", sha: file.sha || placeholderSha }
+    : { path: file.path, mode: "100644", type: "blob", content: file.text });
+}
+
+async function mapRepoFilesWithConcurrency(files, limit, callback) {
+  let index = 0;
+  let failure = null;
+  const workers = Array.from({ length: Math.min(limit, files.length) }, async () => {
+    while (!failure) {
+      const current = index++;
+      if (current >= files.length) return;
+      try {
+        await callback(files[current]);
+      } catch (error) {
+        failure = error;
+        return;
+      }
+    }
+  });
+  await Promise.all(workers);
+  if (failure) throw failure;
+}
+
+async function commitRepositoryZip(accessToken, owner, repoName, branch, archiveEntries) {
+  const workflowPath = ".github/workflows/android.yml";
+  const filesByPath = new Map();
+  for (const entry of archiveEntries) {
+    filesByPath.set(entry.path, {
+      path: entry.path,
+      bytes: entry.bytes,
+      text: repoArchiveText(entry.bytes),
+    });
+  }
+  filesByPath.set(workflowPath, {
+    path: workflowPath,
+    bytes: enc.encode(ANDROID_WORKFLOW),
+    text: ANDROID_WORKFLOW,
+    managedWorkflow: true,
+  });
+  const files = [...filesByPath.values()];
+  const allPaths = new Set(files.map(file => file.path));
+  for (const path of allPaths) {
+    const parts = path.split("/");
+    for (let index = 1; index < parts.length; index++) {
+      if (allPaths.has(parts.slice(0, index).join("/"))) {
+        throw invalidRepositoryZip("يتعارض مسار ملف مع مجلد آخر داخل ZIP: " + path, 400);
+      }
+    }
+  }
+
+  for (const file of files) {
+    file.useBlob = Boolean(file.text === null || file.bytes.byteLength > MAX_REPO_GIT_INLINE_FILE_BYTES);
+  }
+
+  const apiRepo = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`;
+  const encodedBranch = branch.split("/").map(encodeURIComponent).join("/");
+  const refResult = await githubApi(accessToken, `${apiRepo}/git/ref/heads/${encodedBranch}`);
+  const headSha = refResult.data && refResult.data.object && refResult.data.object.sha;
+  if (!headSha) throw Object.assign(new Error("تعذّر تحديد آخر commit في الفرع الافتراضي للمستودع"), { status: 409 });
+  const commitResult = await githubApi(accessToken, `${apiRepo}/git/commits/${encodeURIComponent(headSha)}`);
+  const baseTreeSha = commitResult.data && commitResult.data.tree && commitResult.data.tree.sha;
+  if (!baseTreeSha) throw Object.assign(new Error("تعذّر تحديد شجرة ملفات المستودع الحالية"), { status: 409 });
+
+  let blobFiles = files.filter(file => file.useBlob);
+  if (blobFiles.length > MAX_REPO_ZIP_GIT_BLOBS) {
+    throw invalidRepositoryZip("يحتوي ZIP على أكثر من 40 ملفًا ثنائيًا أو كبيرًا؛ قلّل الملفات الكبيرة ثم أعد المحاولة", 413);
+  }
+  let treeEntries = repoTreeEntries(files);
+  let treeBody = JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries });
+  let treeBodyBytes = enc.encode(treeBody).byteLength;
+  if (treeBodyBytes > MAX_REPO_GIT_TREE_REQUEST_BYTES) {
+    const placeholderSha = "0000000000000000000000000000000000000000";
+    const candidates = files.filter(file => !file.useBlob && !file.managedWorkflow).map(file => {
+      const inline = { path: file.path, mode: "100644", type: "blob", content: file.text };
+      const blob = { path: file.path, mode: "100644", type: "blob", sha: placeholderSha };
+      return {
+        file,
+        savings: enc.encode(JSON.stringify(inline)).byteLength - enc.encode(JSON.stringify(blob)).byteLength,
+      };
+    }).filter(candidate => candidate.savings > 0).sort((a, b) => b.savings - a.savings);
+    for (const candidate of candidates) {
+      candidate.file.useBlob = true;
+      blobFiles.push(candidate.file);
+      treeBodyBytes -= candidate.savings;
+      if (blobFiles.length > MAX_REPO_ZIP_GIT_BLOBS) {
+        throw invalidRepositoryZip("حجم ملفات ZIP كبير جدًا لإرسالها بأمان؛ قلّل عدد الملفات الكبيرة ثم أعد المحاولة", 413);
+      }
+      if (treeBodyBytes <= MAX_REPO_GIT_TREE_REQUEST_BYTES) break;
+    }
+    treeEntries = repoTreeEntries(files, placeholderSha);
+    treeBody = JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries });
+    treeBodyBytes = enc.encode(treeBody).byteLength;
+  }
+  if (treeBodyBytes > MAX_REPO_GIT_TREE_REQUEST_BYTES) {
+    throw invalidRepositoryZip("حجم بيانات ZIP المحدثة أكبر من الحد الآمن الذي يقبله GitHub", 413);
+  }
+
+  await mapRepoFilesWithConcurrency(blobFiles, 4, async file => {
+    const result = await githubApi(accessToken, `${apiRepo}/git/blobs`, {
+      method: "POST",
+      body: JSON.stringify({ content: b64(file.bytes), encoding: "base64" }),
+    });
+    const sha = result.data && result.data.sha;
+    if (typeof sha !== "string" || !sha) throw new Error("لم يُرجع GitHub بصمة Blob للملف " + file.path);
+    file.sha = sha;
+  });
+
+  treeEntries = repoTreeEntries(files);
+  treeBody = JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries });
+  if (enc.encode(treeBody).byteLength > MAX_REPO_GIT_TREE_REQUEST_BYTES) {
+    throw invalidRepositoryZip("حجم بيانات ZIP المحدثة أكبر من الحد الآمن الذي يقبله GitHub", 413);
+  }
+  const treeResult = await githubApi(accessToken, `${apiRepo}/git/trees`, {
+    method: "POST",
+    body: treeBody,
+  });
+  const newTreeSha = treeResult.data && treeResult.data.sha;
+  if (!newTreeSha) throw new Error("لم يُرجع GitHub بصمة شجرة الملفات الجديدة");
+
+  const newCommit = await githubApi(accessToken, `${apiRepo}/git/commits`, {
+    method: "POST",
+    body: JSON.stringify({
+      message: "Update Android project files from ZIP via GitBuild",
+      tree: newTreeSha,
+      parents: [headSha],
+    }),
+  });
+  const newCommitSha = newCommit.data && newCommit.data.sha;
+  if (!newCommitSha) throw new Error("لم يُرجع GitHub بصمة commit تحديث ملفات ZIP");
+  await githubApi(accessToken, `${apiRepo}/git/refs/heads/${encodedBranch}`, {
+    method: "PATCH",
+    body: JSON.stringify({ sha: newCommitSha, force: false }),
+  });
+  return { commitSha: newCommitSha, updatedFiles: archiveEntries.length };
 }
 
 async function startBuild(request, env, auth) {
@@ -890,45 +1319,66 @@ async function rebuildBuild(request, env, auth) {
   if (!body) return json({ error: "تعذّر قراءة بيانات إعادة البناء" }, 400);
   const repoName = String(body.repoName || "");
   if (!validRepoName(repoName)) return json({ error: "اسم المستودع غير صالح" }, 400);
-  const source = estimateBase64Bytes(body.zipBase64);
-  if (!source.valid || source.size < 4 || !source.text.startsWith("UEs")) {
-    return json({ error: "ملف ZIP غير صالح أو فارغ — ارفع أرشيف ZIP حقيقيًا" }, 400);
-  }
-  if (source.size > MAX_SOURCE_BYTES) {
-    return json({ error: `حجم ZIP يتجاوز الحد الحالي (${Math.floor(MAX_SOURCE_BYTES / 1048576)} MiB)` }, 413);
+  const hasZip = body.zipBase64 != null && String(body.zipBase64) !== "";
+  let source = null;
+  let archiveEntries = null;
+  if (hasZip) {
+    source = estimateBase64Bytes(body.zipBase64);
+    if (!source.valid || source.size < 4 || !source.text.startsWith("UEs")) {
+      return json({ error: "ملف ZIP غير صالح أو فارغ — ارفع أرشيف ZIP حقيقيًا" }, 400);
+    }
+    if (source.size > MAX_SOURCE_BYTES) {
+      return json({ error: `حجم ZIP يتجاوز الحد الحالي (${Math.floor(MAX_SOURCE_BYTES / 1048576)} MiB)` }, 413);
+    }
+    source.bytes = decodeStandardBase64(source.text);
+    if (!source.bytes || source.bytes.byteLength !== source.size) {
+      return json({ error: "ملف ZIP غير صالح أو فارغ — ارفع أرشيف ZIP حقيقيًا" }, 400);
+    }
+    try {
+      archiveEntries = extractRepositoryZip(source.bytes);
+    } catch (error) {
+      return json({ error: error.message || "ملف ZIP غير صالح أو تعذّر فك ضغطه" }, error.status || 400);
+    }
   }
 
   const owner = connection.login;
   let repository;
   try {
-    const result = await githubApi(accessToken,
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`);
-    repository = result.data;
-    if (!repository || !repository.owner || String(repository.owner.login || "").toLowerCase() !== owner.toLowerCase()) {
-      return json({ error: "لا يمكن إعادة البناء إلا على مستودع تملكه في حساب GitHub المرتبط" }, 403);
-    }
+    repository = await getOwnedRepository(accessToken, owner, repoName);
   } catch (error) {
-    return githubError(error);
+    return repoEditorError(error);
   }
 
   const branch = repository.default_branch || "main";
   const workflowPath = ".github/workflows/android.yml";
+  let updatedFiles = 0;
   try {
-    const [sourceSha, workflowSha] = await Promise.all([
-      getRepoContentSha(accessToken, owner, repoName, "source.zip", branch),
-      getRepoContentSha(accessToken, owner, repoName, workflowPath, branch),
-    ]);
-    await putRepoContent(accessToken, owner, repoName, "source.zip", source.text,
-      "Update Android project source with GitBuild", branch, sourceSha);
-    await putRepoContent(accessToken, owner, repoName, workflowPath,
-      encodeTextBase64(ANDROID_WORKFLOW), "Update GitBuild Android workflow", branch, workflowSha);
+    if (source) {
+      const update = await commitRepositoryZip(
+        accessToken, owner, repoName, branch, archiveEntries);
+      updatedFiles = update.updatedFiles;
+    } else {
+      const workflowSha = await getRepoContentSha(accessToken, owner, repoName, workflowPath, branch);
+      const [sourceZipSha, wrapperSha, settingsGradleSha, settingsKtsSha] = await Promise.all([
+        getRepoContentSha(accessToken, owner, repoName, "source.zip", branch),
+        getRepoContentSha(accessToken, owner, repoName, "gradlew", branch),
+        getRepoContentSha(accessToken, owner, repoName, "settings.gradle", branch),
+        getRepoContentSha(accessToken, owner, repoName, "settings.gradle.kts", branch),
+      ]);
+      if (!sourceZipSha && !wrapperSha && !settingsGradleSha && !settingsKtsSha) {
+        return json({ error: "لا يوجد source.zip أو مشروع Gradle في جذر المستودع لإعادة بنائه" }, 409);
+      }
+      await putRepoContent(accessToken, owner, repoName, workflowPath,
+        encodeTextBase64(ANDROID_WORKFLOW), "Update GitBuild Android workflow", branch, workflowSha);
+    }
   } catch (error) {
+    if (error && [400, 413, 415].includes(error.status)) return repoEditorError(error);
     return json({
       error: "تعذّر تحديث ملفات المشروع في المستودع لإعادة البناء",
       repository: repository.html_url,
       actionsUrl: `${repository.html_url}/actions`,
       detail: error.status ? `GitHub API HTTP ${error.status}` : "network",
-    }, error.status === 404 ? 404 : (error.status === 422 ? 409 : 502));
+    }, error.status === 404 ? 404 : ([409, 422].includes(error.status) ? 409 : 502));
   }
 
   const requestedAt = new Date().toISOString();
@@ -940,7 +1390,9 @@ async function rebuildBuild(request, env, auth) {
       { method: "POST", body: JSON.stringify({ ref: branch }) });
   } catch (error) {
     return json({
-      error: "حُدّثت ملفات المستودع، لكن تعذّر تشغيل GitHub Actions. تحقق من إعدادات Actions وصلاحية workflow.",
+      error: hasZip
+        ? "حُدّثت ملفات المستودع، لكن تعذّر تشغيل GitHub Actions. تحقق من إعدادات Actions وصلاحية workflow."
+        : "حُدّث workflow، لكن تعذّر تشغيل GitHub Actions. تحقق من إعدادات Actions وصلاحية workflow.",
       repository: repository.html_url,
       actionsUrl: `${repository.html_url}/actions`,
       detail: error.status ? `GitHub API HTTP ${error.status}` : "network",
@@ -949,6 +1401,7 @@ async function rebuildBuild(request, env, auth) {
 
   return json({
     rebuilt: true,
+    reusedExistingSource: !source,
     repository: {
       name: repository.name || repoName,
       fullName: repository.full_name || `${owner}/${repoName}`,
@@ -957,7 +1410,8 @@ async function rebuildBuild(request, env, auth) {
       branch,
     },
     actionsUrl: `${repository.html_url || `https://github.com/${owner}/${repoName}`}/actions`,
-    sourceBytes: source.size,
+    sourceBytes: source ? source.size : null,
+    updatedFiles: source ? updatedFiles : 0,
     state: "queued",
   });
 }
@@ -1115,6 +1569,9 @@ export default {
       if (url.pathname === "/github/disconnect" && request.method === "POST") return disconnectGithub(request, env, auth);
       if (url.pathname === "/github/repos" && request.method === "GET") return listRepos(request, env, auth);
       if (url.pathname === "/github/repos/check" && request.method === "GET") return checkRepoName(request, env, auth, url);
+      if (url.pathname === "/github/files" && request.method === "GET") return listRepoFiles(request, env, auth, url);
+      if (url.pathname === "/github/file" && request.method === "GET") return readRepoFile(request, env, auth, url);
+      if (url.pathname === "/github/file" && request.method === "POST") return saveRepoFile(request, env, auth);
       if (url.pathname === "/github/build" && request.method === "POST") return startBuild(request, env, auth);
       if (url.pathname === "/github/rebuild" && request.method === "POST") return rebuildBuild(request, env, auth);
       if (url.pathname === "/github/build-status" && request.method === "GET") return buildStatus(request, env, auth, url);

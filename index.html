@@ -428,8 +428,23 @@
   .st-run{color:var(--gold-txt);background:rgba(210,153,34,.12);border:1px solid rgba(210,153,34,.3)}
   .st-fail{color:var(--danger);background:rgba(207,63,58,.09);border:1px solid rgba(207,63,58,.24)}
   .saved-project-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:11px}
-  .saved-project-actions [data-rebuild-project]{grid-column:1/-1}
+  .saved-project-actions [data-rebuild-project],.saved-project-actions [data-rebuild-from-repo]{grid-column:1/-1}
   .saved-project-actions .mini-btn{min-width:0;padding-inline:7px}
+  .repo-browser{margin-top:11px;padding:11px;border:1px solid var(--soft-brd);border-radius:16px;background:var(--soft-bg)}
+  .repo-browser[hidden]{display:none!important}
+  .repo-browser-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-bottom:9px}
+  .repo-browser-tools input{width:100%;min-width:0;height:40px;padding:0 11px;border:1px solid var(--soft-brd);border-radius:11px;background:var(--sheet-bg);color:var(--ink);font-family:inherit;font-size:12px;line-height:1.5;outline:0}
+  .repo-browser-tools input::placeholder{color:var(--ink-3)}
+  .repo-browser-tools .mini-btn{min-height:39px;padding-inline:10px;flex:none}
+  .repo-browser-count,.repo-browser-note{font-size:11px;line-height:1.7;color:var(--ink-2)}
+  .repo-browser-note{margin:5px 2px}
+  .repo-file-list{display:grid;gap:7px;max-height:390px;overflow:auto;scrollbar-width:thin}
+  .repo-file-row{padding:10px;border:1px solid var(--line);border-radius:13px;background:var(--sheet-bg);display:grid;gap:8px}
+  .repo-file-path{font:500 11.5px/1.55 "IBM Plex Mono",monospace;direction:ltr;text-align:left;overflow-wrap:anywhere;min-width:0}
+  .repo-file-meta{font-size:10.5px;color:var(--ink-2);margin-top:2px}
+  .repo-file-actions{display:flex;gap:7px}
+  .repo-file-actions .mini-btn{min-height:37px;min-width:0;padding-inline:7px;font-size:12px}
+  .repo-file-actions .mini-btn[disabled]{opacity:.5}
 
   /* local APK editor */
   .apk-workspace[hidden]{display:none}
@@ -449,6 +464,8 @@
   .apk-editor-text{width:100%;height:min(45vh,360px);min-height:180px;padding:12px;border-radius:14px;border:1px solid var(--soft-brd);background:var(--soft-bg);color:var(--ink);font:12px/1.6 "IBM Plex Mono",monospace;direction:ltr;text-align:left;resize:vertical;white-space:pre;overflow:auto}
   .apk-editor-sheet .row2{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
   .apk-editor-sheet .row2 .btn{min-height:46px;border-radius:14px;font-size:14px}
+  .repo-editor-sheet{max-height:calc(100% - 24px);overflow:auto}
+  .repo-editor-sheet input{font-family:inherit;font-size:13px;line-height:1.5}
 
   /* settings */
   .setrow{display:flex;align-items:center;gap:12px;padding:20px 16px;width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font:inherit;text-align:start}
@@ -513,6 +530,29 @@
   .saved-target b{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .saved-target span{display:block;color:var(--ink-2);font:11px/1.5 "IBM Plex Mono",monospace;direction:ltr;text-align:start;overflow-wrap:anywhere}
   .saved-target button{flex:none;min-height:38px;padding:0 11px;font-size:12px}
+  #page-home.saved-repo-edit-mode #dropzone,
+  #page-home.saved-repo-edit-mode #fileChip,
+  #page-home.saved-repo-edit-mode #repoNameTitle,
+  #page-home.saved-repo-edit-mode #repoField,
+  #page-home.saved-repo-edit-mode #visibilityTitle,
+  #page-home.saved-repo-edit-mode #visibilitySeg,
+  #page-home.saved-repo-edit-mode #iconTitle,
+  #page-home.saved-repo-edit-mode .iconpick,
+  #page-home.saved-repo-edit-mode #btnUpload{display:none!important}
+  .saved-target.repo-edit-target{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:11px;padding:13px;margin-bottom:12px}
+  .saved-target.repo-edit-target[hidden]{display:none}
+  .repo-edit-target .target-meta{grid-column:1;grid-row:1;align-self:center}
+  .repo-edit-target .target-meta b{font-size:14px}
+  .repo-edit-target .target-meta span{margin-top:3px}
+  .repo-edit-target #btnCancelProjectRebuild{grid-column:2;grid-row:1;min-height:36px;padding:0 10px}
+  .repo-edit-options{grid-column:1/-1;display:grid;gap:8px}
+  .saved-target.repo-edit-target .repo-edit-option{display:flex;align-items:center;gap:11px;width:100%;min-height:68px;padding:11px 13px;border:1px solid var(--soft-brd);border-radius:14px;background:var(--sheet-bg);color:var(--ink);text-align:start;font-size:inherit}
+  .saved-target.repo-edit-target .repo-edit-option.primary{border-color:rgba(201,150,46,.42);background:linear-gradient(130deg,rgba(201,150,46,.14),rgba(201,150,46,.05))}
+  .repo-edit-option .option-icon{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:12px;color:var(--gold-txt);background:rgba(201,150,46,.12)}
+  .repo-edit-option .option-copy{min-width:0;display:block}
+  .repo-edit-option .option-copy strong{display:block;font-size:13px;line-height:1.45}
+  .repo-edit-option .option-copy small{display:block;margin-top:2px;color:var(--ink-2);font-size:10.5px;line-height:1.55}
+  .repo-edit-hint{grid-column:1/-1;margin:0 2px;color:var(--ink-2);font-size:10.5px;line-height:1.65}
   .project-history{margin-top:11px;padding:10px 11px;border:1px solid var(--soft-brd);border-radius:14px;background:var(--soft-bg)}
   .project-history-title{font-size:12px;font-weight:700;margin-bottom:7px;color:var(--ink-2)}
   .project-history-row{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:11px;border-top:1px solid var(--line)}
@@ -865,10 +905,22 @@
             <button class="btn btn-ghost" id="btnGoToConnect" type="button" hidden style="margin:0 0 14px;min-height:46px">
               ربط حساب GitHub للمتابعة
             </button>
-            <div class="glass-soft saved-target" id="savedProjectTarget" hidden>
+            <div class="glass-soft saved-target repo-edit-target" id="savedProjectTarget" hidden>
               <div class="target-meta"><b id="selectedProjectName">—</b><span id="selectedProjectRepo">—</span></div>
-              <button class="mini-btn neutral" id="btnCancelProjectRebuild" type="button">إلغاء الاختيار</button>
+              <button class="mini-btn neutral" id="btnCancelProjectRebuild" type="button">إلغاء</button>
+              <div class="repo-edit-options" role="group" aria-label="خيارات تعديل المستودع المحفوظ">
+                <button class="repo-edit-option primary" id="btnChooseRepoZip" type="button">
+                  <span class="option-icon" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></span>
+                  <span class="option-copy"><strong>رفع ملف ZIP</strong><small>حدّث الملفات المطابقة في المستودع ثم أعد بناء المشروع</small></span>
+                </button>
+                <button class="repo-edit-option" id="btnOpenSavedRepoFiles" type="button">
+                  <span class="option-icon" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h8M8 17h4"/></svg></span>
+                  <span class="option-copy"><strong>تعديل الملفات</strong><small>افتح متصفح الملفات لتحريرها أو استبدالها مباشرةً</small></span>
+                </button>
+              </div>
+              <p class="repo-edit-hint">يحافظ تحديث ZIP على الملفات الأخرى غير الموجودة في الأرشيف، ويستبدل الملفات التي تتطابق مساراتها.</p>
             </div>
+            <input type="file" id="repoZipInput" accept=".zip,application/zip" hidden aria-label="رفع ملف ZIP لتحديث المستودع المحفوظ" />
             <div class="glass dropzone" id="dropzone">
               <input type="file" id="fileInput" accept=".zip,application/zip" aria-label="اختيار ملف ZIP" />
               <div class="dz-ic">
@@ -908,7 +960,7 @@
               </button>
             </div>
 
-            <h3 class="sec-title">أيقونة التطبيق</h3>
+            <h3 class="sec-title" id="iconTitle">أيقونة التطبيق</h3>
             <div class="glass-soft iconpick">
               <button class="icon-preview" id="iconPreview" type="button" aria-label="معاينة أيقونة التطبيق">
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/></svg>
@@ -1118,6 +1170,7 @@
               <p>بعد أول بناء ناجح أو بدء GitHub Actions، سيُحفظ المشروع وسجل البناء محليًا هنا.</p>
             </div>
             <div id="savedProjectsList"></div>
+            <input type="file" id="repoUploadInput" accept="*/*" hidden aria-label="رفع ملف بديل إلى مستودع GitHub" />
             <h3 class="sec-title" style="margin-top:18px">مستودعات GitHub</h3>
             <div class="glass-soft sign-note" style="margin-top:0;margin-bottom:14px">
               <span class="sic3"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6.5 6.5 0 0 0-12.6 1.6A4 4 0 0 0 6 19h11.5Z"/><path d="M12 12v9"/><path d="m8 17 4-4 4 4"/></svg></span>
@@ -1326,6 +1379,18 @@
           <div class="row2">
             <button class="btn btn-ghost" id="btnApkEditorCancel" type="button">إلغاء</button>
             <button class="btn btn-gold" id="btnApkEditorSave" type="button">حفظ التغيير</button>
+          </div>
+        </div>
+        <div class="apk-editor-veil" id="repoEditorVeil"></div>
+        <div class="apk-editor-sheet repo-editor-sheet" id="repoEditorSheet" role="dialog" aria-modal="true" aria-labelledby="repoEditorTitle">
+          <h3 id="repoEditorTitle">تحرير ملف المستودع</h3>
+          <p id="repoEditorPath"></p>
+          <textarea class="apk-editor-text" id="repoEditorText" spellcheck="false" aria-label="محتوى ملف المستودع"></textarea>
+          <label style="display:block;margin-top:10px;font-size:12px;color:var(--ink-2)" for="repoCommitMessage">رسالة الحفظ في GitHub</label>
+          <input id="repoCommitMessage" type="text" maxlength="200" autocomplete="off" style="width:100%;margin-top:5px;padding:10px 11px;border:1px solid var(--soft-brd);border-radius:12px;background:var(--soft-bg);color:var(--ink)" />
+          <div class="row2" style="margin-top:12px">
+            <button class="btn btn-ghost" id="btnRepoEditorCancel" type="button">إلغاء</button>
+            <button class="btn btn-gold" id="btnRepoEditorSave" type="button">حفظ في المستودع</button>
           </div>
         </div>
 
@@ -1800,6 +1865,10 @@
     githubUser = account || null;
     connected = !!(account && account.login);
     var nextLogin = connected ? String(account.login).toLowerCase() : "";
+    if(previousLogin !== nextLogin){
+      repoBrowserStates = Object.create(null);
+      repoUploadTarget = null;
+    }
     var nameEl = $("#githubUserName"), stateEl = $("#githubAccountState");
     if(nameEl) nameEl.textContent = connected ? account.login : "غير مرتبط";
     if(stateEl) stateEl.textContent = connected ? "مرتبط بحساب GitHub الحقيقي" : "اربط GitHub للمتابعة";
@@ -2092,20 +2161,20 @@
       info.appendChild(meta);
       var actions = document.createElement("div");
       actions.className = "apk-file-actions";
-      if(window.GitBuildApkEditor && window.GitBuildApkEditor.isPotentialTextPath(path)){
-        var edit = document.createElement("button");
-        edit.type = "button";
-        edit.className = "mini-btn neutral";
-        edit.textContent = "تحرير نص";
-        edit.setAttribute("data-apk-action", "edit");
-        edit.setAttribute("data-apk-path", path);
-        edit.disabled = apkBusy;
-        actions.appendChild(edit);
-      }
+      var edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "mini-btn neutral";
+      edit.textContent = "تحرير";
+      edit.setAttribute("data-apk-action", "edit");
+      edit.setAttribute("data-apk-path", path);
+      var textEditable = window.GitBuildApkEditor && window.GitBuildApkEditor.isPotentialTextPath(path);
+      edit.disabled = apkBusy || !textEditable;
+      if(!textEditable) edit.title = "الملف ثنائي أو غير نصي؛ استخدم زر استبدال الملف";
+      actions.appendChild(edit);
       var replace = document.createElement("button");
       replace.type = "button";
       replace.className = "mini-btn neutral";
-      replace.textContent = "استبدال";
+      replace.textContent = "استبدال الملف";
       replace.setAttribute("data-apk-action", "replace");
       replace.setAttribute("data-apk-path", path);
       replace.disabled = apkBusy;
@@ -2354,14 +2423,14 @@
     return bytes + " B";
   }
   function setFile(source){
-    if(!source) return;
+    if(!source) return false;
     if(!/\.zip$/i.test(source.name || "")){
       toast("اختر ملف ZIP لمشروع Android");
-      return;
+      return false;
     }
     if(source.size > MAX_UPLOAD_BYTES){
       toast("الحد الحالي لرفع ZIP هو 15MiB");
-      return;
+      return false;
     }
     file = { name: source.name, sizeLabel: fmtSize(source.size), approxMB: source.size/1048576, source: source };
     $("#fileName").textContent = source.name;
@@ -2369,6 +2438,7 @@
     chip.classList.add("show");
     dz.style.display = "none";
     validate();
+    return true;
   }
   function clearFile(){
     file = null; input.value = "";
@@ -2515,7 +2585,9 @@
     repoCheckSeq++;
     selectedSavedProject = project || null;
     var target = $("#savedProjectTarget");
+    var home = $("#page-home");
     if(target) target.hidden = !selectedSavedProject;
+    if(home) home.classList.toggle("saved-repo-edit-mode", !!selectedSavedProject);
     $("#repoNameTitle").hidden = !!selectedSavedProject;
     $("#repoField").hidden = !!selectedSavedProject;
     $("#visibilityTitle").hidden = !!selectedSavedProject;
@@ -2534,15 +2606,42 @@
       $("#selectedProjectRepo").textContent = "—";
       $("#btnUploadText").textContent = "رفع التطبيق وبناؤه";
     }
+    clearFile();
+    $("#repoZipInput").value = "";
     validate();
   }
   function clearProjectRebuildSelection(){
     if(!selectedSavedProject) return;
     setProjectRebuildMode(null);
-    clearFile();
   }
   var btnCancelProjectRebuild = $("#btnCancelProjectRebuild");
   if(btnCancelProjectRebuild) btnCancelProjectRebuild.addEventListener("click", clearProjectRebuildSelection);
+  $("#btnChooseRepoZip").addEventListener("click", function(){
+    if(!selectedSavedProject){ toast("اختر مستودعًا محفوظًا أولًا"); return; }
+    $("#repoZipInput").value = "";
+    $("#repoZipInput").click();
+  });
+  $("#repoZipInput").addEventListener("change", function(){
+    var zipFile = this.files && this.files[0];
+    this.value = "";
+    if(!zipFile) return;
+    var project = selectedSavedProject;
+    if(!project){ toast("اختر مستودعًا محفوظًا أولًا"); return; }
+    if(setFile(zipFile)) startRealGitHubBuild(project.repoName, project, true, false);
+  });
+  $("#btnOpenSavedRepoFiles").addEventListener("click", function(){
+    if(!selectedSavedProject){ toast("اختر مستودعًا محفوظًا أولًا"); return; }
+    var repoName = selectedSavedProject.repoName;
+    repoBrowserState(repoName).open = true;
+    showPage("page-projects");
+    renderSavedProjects();
+    loadRepoFiles(repoName, false);
+    Array.prototype.forEach.call(document.querySelectorAll("[data-repo-file-browser]"), function(browser){
+      if(String(browser.getAttribute("data-repo-file-browser") || "").toLowerCase() === String(repoName).toLowerCase()){
+        browser.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
   var lastSyncText = "—";
   var repoAvailability = "empty", checkedRepoName = "", repoCheckTimer = null, repoCheckSeq = 0;
   var RS_CHECK = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -2608,7 +2707,7 @@
 
   function validate(){
     var targetReady = selectedSavedProject
-      ? !!(selectedSavedProject.repoName && selectedSavedProject.repositoryUrl)
+      ? !!selectedSavedProject.repoName
       : repoState() === "available";
     $("#btnUpload").disabled = !(file && file.source && connected && gbApi() && targetReady && !buildPreparationInFlight && !building);
   }
@@ -3014,12 +3113,26 @@
       setTimeout(function(){ pollActualBuild(repoName, startedAt); }, 7000);
     });
   }
-  function startRealGitHubBuild(repoName, savedProject){
+  function startRealGitHubBuild(repoName, savedProject, includeZip, includeSelectedIcon){
     var selected = file;
-    var selectedIcon = userIconData;
-    if(!selected || !selected.source){ toast("اختر ملف ZIP حقيقيًا أولًا"); return; }
+    var selectedIcon = includeSelectedIcon === false ? null : userIconData;
+    var useZip = includeZip !== false && !!(selected && selected.source);
+    if(!savedProject && !useZip){ toast("اختر ملف ZIP حقيقيًا أولًا"); return; }
     if(!connected || !window.__gbToken){ toast("اربط حساب GitHub وأعد تفعيل التطبيق"); return; }
     if(building || buildPreparationInFlight) return;
+    if(!useZip){
+      pendingBuildRequest = {
+        repoName: savedProject.repoName,
+        savedProject: savedProject,
+        projectZip: null,
+        scan: null,
+        fileName: "ملفات المشروع الموجودة في المستودع",
+        sizeLabel: "بدون رفع ZIP",
+        fromRepository: true
+      };
+      submitPreparedBuild();
+      return;
+    }
     buildPreparationInFlight = true;
     validate();
     $("#btnUploadText").textContent = "جارٍ فحص ZIP…";
@@ -3032,7 +3145,8 @@
         projectZip: result.projectZip,
         scan: result.scan,
         fileName: selected.name,
-        sizeLabel: selected.sizeLabel
+        sizeLabel: selected.sizeLabel,
+        fromRepository: false
       };
       showProjectZipPreflight(pendingBuildRequest, result.scan);
     }).catch(function(error){
@@ -3067,7 +3181,7 @@
     activeBuildContext = Object.assign({}, projectInfo, { historyId: null });
     if(isRebuild){
       activeBuildContext.historyId = newBuildHistoryId();
-      recordBuildOperation(activeBuildContext, "uploading", "", null, activeBuildContext.historyId);
+      recordBuildOperation(activeBuildContext, request.projectZip ? "uploading" : "requested", "", null, activeBuildContext.historyId);
     }
     building = true; built = false;
     window.__gbRunId = null;
@@ -3082,22 +3196,33 @@
     $("#buildStateChip").textContent = isRebuild ? "جارٍ تحديث المستودع" : "جارٍ الرفع";
     resetBuild();
     showPage("page-build");
-    setStep(0, "active", "قراءة ZIP ثم رفعه إلى حساب GitHub…");
+    setStep(0, "active", request.projectZip ? "قراءة ZIP ثم رفعه إلى حساب GitHub…" : "استخدام ملفات المشروع الموجودة في المستودع دون رفع ZIP…");
     setStep(1, "wait", isRebuild ? "سيُحدّث المستودع المحفوظ عبر GitHub API" : "سيُنشأ المستودع عبر GitHub API");
-    setStep(2, "wait", "سيُحفظ ZIP وملف workflow في المستودع نفسه");
-    setStep(3, "wait", "سيبدأ GitHub Actions بعد الرفع");
+    setStep(2, "wait", request.projectZip ? "ستُحدّث ملفات ZIP المطابقة في المستودع ثم يُعاد البناء" : "سيُحدّث workflow مع الإبقاء على المصدر الموجود");
+    setStep(3, "wait", "سيبدأ GitHub Actions بعد تجهيز المستودع");
     setStep(4, "wait", "سيظهر APK بعد نجاح البناء");
-    setRing(null, userIconData ? "تضمين الأيقونة في المشروع…" : "تجهيز ملف ZIP الحقيقي…");
-    log('<span class="d">$</span> تجهيز <span class="b">' + esc(request.fileName) + '</span>' + (userIconData ? ' مع أيقونة التطبيق المختارة' : '') + '…');
+    setRing(null, request.projectZip
+      ? (userIconData ? "تضمين الأيقونة في المشروع…" : "تجهيز ملف ZIP الحقيقي…")
+      : "إعادة بناء المشروع من ملفات المستودع المحفوظة…");
+    log(request.projectZip
+      ? '<span class="d">$</span> تجهيز <span class="b">' + esc(request.fileName) + '</span>' + (userIconData ? ' مع أيقونة التطبيق المختارة' : '') + '…'
+      : '<span class="d">$</span> إعادة بناء <span class="b">' + esc(repoName) + '</span> من المصدر الموجود في المستودع دون رفع ZIP…');
 
-    readFileAsDataUrl(request.projectZip).then(function(dataUrl){
+    var zipBase64Promise = request.projectZip ? readFileAsDataUrl(request.projectZip).then(function(dataUrl){
       var comma = dataUrl.indexOf(",");
       if(comma < 0) throw new Error("تعذّر تحويل ZIP إلى صيغة الرفع");
-      var zipBase64 = dataUrl.slice(comma + 1);
-      setStep(0, "active", "يُرسل الملف إلى Cloudflare Worker ثم GitHub…");
-      setRing(null, isRebuild ? "تحديث ZIP وبدء إعادة البناء…" : "رفع الملف وإنشاء مستودع GitHub…");
-      setStep(1, "active", isRebuild ? "تحديث ملفات المستودع المحفوظ…" : (buildPrivate ? "إنشاء مستودع خاص في الحساب…" : "إنشاء مستودع عام في الحساب…"));
-      var body = { repoName: repoName, zipBase64: zipBase64 };
+      return dataUrl.slice(comma + 1);
+    }) : Promise.resolve(null);
+    zipBase64Promise.then(function(zipBase64){
+      setStep(0, "active", request.projectZip ? "يُرسل الملف إلى Cloudflare Worker ثم GitHub…" : "يتحقق GitBuild من مستودع GitHub المحفوظ…");
+      setRing(null, request.projectZip
+        ? (isRebuild ? "تحديث ملفات المستودع وبدء إعادة البناء…" : "رفع الملف وإنشاء مستودع GitHub…")
+        : "تجهيز إعادة البناء دون رفع ZIP…");
+      setStep(1, "active", isRebuild
+        ? (request.projectZip ? "تحديث ملفات المستودع المحفوظ…" : "التحقق من المصدر المحفوظ وتجهيز workflow…")
+        : (buildPrivate ? "إنشاء مستودع خاص في الحساب…" : "إنشاء مستودع عام في الحساب…"));
+      var body = { repoName: repoName };
+      if(zipBase64) body.zipBase64 = zipBase64;
       var endpoint = "/github/rebuild";
       if(!isRebuild){
         body.private = buildPrivate;
@@ -3135,14 +3260,20 @@
       window.__repoUrl = htmlUrl;
       window.__repoPrivate = activeBuildContext.private;
       window.__gbActionsUrl = data.actionsUrl || htmlUrl + "/actions";
-      setStep(0, "done", request.fileName + " · " + request.sizeLabel + " رُفع إلى الخادم", 100);
+      setStep(0, "done", request.projectZip
+        ? request.fileName + " · " + request.sizeLabel + " رُفع إلى الخادم"
+        : "استخدام ملفات المشروع الموجودة في المستودع دون رفع ZIP", 100);
       setStep(1, "done", fullName + " · " + (activeBuildContext.private ? "خاص" : "عام"), 100);
-      setStep(2, "done", "حُفظ source.zip وملف android.yml ثم أُرسل workflow_dispatch", 100);
+      setStep(2, "done", request.projectZip
+        ? "حُدّثت ملفات ZIP المطابقة وملف android.yml ثم أُرسل workflow_dispatch"
+        : "حُدّث workflow وأُرسل workflow_dispatch دون استبدال المصدر", 100);
       setStep(3, "active", "تم بدء GitHub Actions — جارٍ انتظار النتيجة");
       setRing(null, "GitHub Actions بدأ بناء المشروع فعليًا…");
       $("#buildStateChip").textContent = "GitHub Actions";
       log('<span class="g">✓</span> ' + (isRebuild ? "repository updated" : "repository created") + ': <a href="' + esc(htmlUrl) + '" target="_blank" rel="noopener">' + esc(fullName) + '</a>');
-      log('<span class="g">✓</span> source ZIP + .github/workflows/android.yml committed');
+      log(request.projectZip
+        ? '<span class="g">✓</span> ZIP-matched repository files + .github/workflows/android.yml committed'
+        : '<span class="g">✓</span> existing repository source retained; workflow updated without ZIP upload');
       log('<span class="g">✓</span> workflow_dispatch أُرسل إلى GitHub Actions');
       loadGitHubRepos(false);
       pollActualBuild(repoName, Date.now());
@@ -3225,6 +3356,280 @@
     try { return new Intl.DateTimeFormat("ar", { dateStyle: "short", timeStyle: "short" }).format(date); }
     catch(e){ return date.toLocaleString(); }
   }
+  var MAX_REPO_RENDERED_ROWS = 250;
+  var MAX_REPO_UPLOAD_BYTES = 15 * 1024 * 1024;
+  var repoBrowserStates = Object.create(null);
+  var repoUploadTarget = null;
+  var repoEditorTarget = null;
+  var repoEditorBusy = false;
+  function repoBrowserState(repoName){
+    var key = String(repoName || "").toLowerCase();
+    if(!repoBrowserStates[key]) repoBrowserStates[key] = {
+      open: false, loading: false, loaded: false, files: [], truncated: false, error: "", query: "", uploadingPath: ""
+    };
+    return repoBrowserStates[key];
+  }
+  function repoFileSizeLabel(value){
+    if(value == null || value === "") return "حجم غير متاح";
+    var size = Number(value);
+    if(!Number.isFinite(size) || size < 0) return "حجم غير متاح";
+    if(size >= 1048576) return (size / 1048576).toFixed(1) + " MiB";
+    if(size >= 1024) return Math.round(size / 1024) + " KiB";
+    return size + " B";
+  }
+  function renderRepoFileRows(list, project, state, count){
+    var files = Array.isArray(state.files) ? state.files : [];
+    var query = String(state.query || "").trim().toLowerCase();
+    var matches = query ? files.filter(function(file){ return String(file.path || "").toLowerCase().indexOf(query) !== -1; }) : files;
+    count.textContent = query
+      ? matches.length + " نتيجة من " + files.length + " ملف"
+      : files.length + " ملف في " + (state.defaultBranch || "الفرع الافتراضي");
+    list.innerHTML = "";
+    if(!matches.length){
+      var empty = document.createElement("div");
+      empty.className = "repo-browser-note";
+      empty.textContent = query ? "لا توجد ملفات تطابق البحث" : "المستودع فارغ أو لا يحتوي ملفات قابلة للعرض";
+      list.appendChild(empty);
+      return;
+    }
+    matches.slice(0, MAX_REPO_RENDERED_ROWS).forEach(function(file){
+      var row = document.createElement("div");
+      row.className = "repo-file-row";
+      var info = document.createElement("div");
+      var path = document.createElement("div");
+      path.className = "repo-file-path";
+      path.textContent = String(file.path || "");
+      var meta = document.createElement("div");
+      meta.className = "repo-file-meta";
+      meta.textContent = repoFileSizeLabel(file.size);
+      info.appendChild(path);
+      info.appendChild(meta);
+      var actions = document.createElement("div");
+      actions.className = "repo-file-actions";
+      var edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "mini-btn neutral";
+      edit.textContent = "تحرير";
+      edit.setAttribute("data-repo-edit-file", "");
+      edit.setAttribute("data-repo-name", project.repoName);
+      edit.setAttribute("data-repo-path", String(file.path || ""));
+      edit.disabled = Number(file.size) > 1024 * 1024;
+      if(edit.disabled) edit.title = "تحرير النصوص حتى 1 MiB؛ يمكن استبدال الملف بزر رفع ملف";
+      var upload = document.createElement("button");
+      upload.type = "button";
+      upload.className = "mini-btn neutral";
+      upload.textContent = state.uploadingPath === file.path ? "جارٍ الرفع…" : "رفع ملف";
+      upload.setAttribute("data-repo-upload-file", "");
+      upload.setAttribute("data-repo-name", project.repoName);
+      upload.setAttribute("data-repo-path", String(file.path || ""));
+      upload.disabled = Boolean(state.uploadingPath);
+      actions.appendChild(edit);
+      actions.appendChild(upload);
+      row.appendChild(info);
+      row.appendChild(actions);
+      list.appendChild(row);
+    });
+    if(matches.length > MAX_REPO_RENDERED_ROWS){
+      var more = document.createElement("div");
+      more.className = "repo-browser-note";
+      more.textContent = "تُعرض أول " + MAX_REPO_RENDERED_ROWS + " نتيجة؛ استخدم البحث لتضييق القائمة";
+      list.appendChild(more);
+    }
+  }
+  function renderRepoFileBrowser(container, project){
+    var state = repoBrowserState(project.repoName);
+    var toggle = container.parentNode && container.parentNode.querySelector("[data-toggle-repo-files]");
+    if(toggle) toggle.textContent = state.open ? "إخفاء ملفات المستودع" : "تصفح ملفات المستودع";
+    container.hidden = !state.open;
+    if(!state.open) return;
+    container.innerHTML = "";
+    if(state.loading){
+      var loading = document.createElement("div");
+      loading.className = "repo-browser-note";
+      loading.textContent = "جارٍ تحميل ملفات المستودع من GitHub…";
+      container.appendChild(loading);
+      return;
+    }
+    var tools = document.createElement("div");
+    tools.className = "repo-browser-tools";
+    var search = document.createElement("input");
+    search.type = "search";
+    search.placeholder = "ابحث في مسارات الملفات";
+    search.setAttribute("aria-label", "البحث في ملفات المستودع");
+    search.value = state.query;
+    var refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.className = "mini-btn neutral";
+    refresh.textContent = "تحديث";
+    refresh.setAttribute("data-refresh-repo-files", project.repoName);
+    tools.appendChild(search);
+    tools.appendChild(refresh);
+    container.appendChild(tools);
+    if(state.error){
+      var error = document.createElement("div");
+      error.className = "repo-browser-note";
+      error.style.color = "var(--danger)";
+      error.textContent = state.error;
+      container.appendChild(error);
+      return;
+    }
+    if(!state.loaded){
+      var empty = document.createElement("div");
+      empty.className = "repo-browser-note";
+      empty.textContent = "اضغط تحديث لتحميل قائمة الملفات";
+      container.appendChild(empty);
+      return;
+    }
+    var count = document.createElement("div");
+    count.className = "repo-browser-count";
+    container.appendChild(count);
+    if(state.truncated){
+      var truncated = document.createElement("div");
+      truncated.className = "repo-browser-note";
+      truncated.textContent = "القائمة كبيرة؛ يعرض GitHub عددًا محدودًا من الملفات.";
+      container.appendChild(truncated);
+    }
+    var list = document.createElement("div");
+    list.className = "repo-file-list";
+    container.appendChild(list);
+    renderRepoFileRows(list, project, state, count);
+    search.addEventListener("input", function(){
+      state.query = search.value;
+      renderRepoFileRows(list, project, state, count);
+    });
+  }
+  function refreshRepoFileBrowser(repoName){
+    var normalized = String(repoName || "").toLowerCase();
+    document.querySelectorAll("[data-repo-file-browser]").forEach(function(container){
+      var project = findSavedProject(container.getAttribute("data-repo-file-browser"));
+      if(project && String(project.repoName || "").toLowerCase() === normalized) renderRepoFileBrowser(container, project);
+    });
+  }
+  function loadRepoFiles(repoName, force){
+    var state = repoBrowserState(repoName);
+    if(state.loading) return Promise.resolve(false);
+    if(state.loaded && !force){ refreshRepoFileBrowser(repoName); return Promise.resolve(true); }
+    if(!connected || !window.__gbToken){
+      state.error = "اربط حساب GitHub وأعد تفعيل التطبيق أولًا";
+      state.loaded = false;
+      refreshRepoFileBrowser(repoName);
+      return Promise.resolve(false);
+    }
+    state.loading = true;
+    state.error = "";
+    refreshRepoFileBrowser(repoName);
+    return gbServerGet("/github/files?repo=" + encodeURIComponent(repoName)).then(function(res){
+      if(!res.ok) throw new Error(res.data.error || "تعذّر تحميل ملفات المستودع");
+      state.files = Array.isArray(res.data.files) ? res.data.files : [];
+      state.truncated = Boolean(res.data.truncated);
+      state.defaultBranch = res.data.defaultBranch || "main";
+      state.loaded = true;
+      state.error = "";
+      return true;
+    }).catch(function(error){
+      state.error = error && error.message ? error.message : "تعذّر تحميل ملفات المستودع";
+      state.loaded = false;
+      return false;
+    }).finally(function(){
+      state.loading = false;
+      refreshRepoFileBrowser(repoName);
+    });
+  }
+  function encodeBytesBase64(bytes){
+    var source = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    var binary = "";
+    for(var offset = 0; offset < source.length; offset += 0x8000){
+      binary += String.fromCharCode.apply(null, source.subarray(offset, Math.min(source.length, offset + 0x8000)));
+    }
+    return btoa(binary);
+  }
+  function encodeRepoTextBase64(text){
+    var source = typeof TextEncoder !== "undefined"
+      ? new TextEncoder().encode(String(text))
+      : new Uint8Array(unescape(encodeURIComponent(String(text))).split("").map(function(char){ return char.charCodeAt(0); }));
+    return encodeBytesBase64(source);
+  }
+  function openRepoTextEditor(repoName, path){
+    if(!connected || !window.__gbToken){ toast("اربط حساب GitHub وأعد تفعيل التطبيق أولًا"); return; }
+    gbServerGet("/github/file?repo=" + encodeURIComponent(repoName) + "&path=" + encodeURIComponent(path)).then(function(res){
+      if(!res.ok) throw new Error(res.data.error || "تعذّر فتح الملف النصي");
+      repoEditorTarget = { repo: repoName, path: path };
+      $("#repoEditorTitle").textContent = "تحرير ملف المستودع";
+      $("#repoEditorPath").textContent = path;
+      $("#repoEditorText").value = String(res.data.content == null ? "" : res.data.content);
+      $("#repoCommitMessage").value = ("Update " + path + " with GitBuild").slice(0, 200);
+      $("#repoEditorVeil").classList.add("open");
+      $("#repoEditorSheet").classList.add("open");
+      $("#repoEditorText").focus();
+    }).catch(function(error){ toast(error && error.message ? error.message : "تعذّر فتح الملف النصي"); });
+  }
+  function closeRepoTextEditor(){
+    if(repoEditorBusy) return;
+    repoEditorTarget = null;
+    $("#repoEditorVeil").classList.remove("open");
+    $("#repoEditorSheet").classList.remove("open");
+  }
+  function setRepoEditorBusy(busy){
+    repoEditorBusy = !!busy;
+    $("#btnRepoEditorSave").disabled = repoEditorBusy;
+    $("#btnRepoEditorCancel").disabled = repoEditorBusy;
+    $("#repoEditorText").disabled = repoEditorBusy;
+    $("#repoCommitMessage").disabled = repoEditorBusy;
+    $("#btnRepoEditorSave").textContent = repoEditorBusy ? "جارٍ الحفظ…" : "حفظ في المستودع";
+  }
+  function saveRepoTextEdit(){
+    if(!repoEditorTarget || repoEditorBusy) return;
+    var target = repoEditorTarget;
+    var content = String($("#repoEditorText").value || "");
+    var bytes = typeof TextEncoder !== "undefined" ? new TextEncoder().encode(content) : null;
+    var byteLength = bytes ? bytes.length : unescape(encodeURIComponent(content)).length;
+    if(byteLength > 1024 * 1024){ toast("الحد الأقصى لتحرير ملف المستودع هو 1 MiB"); return; }
+    var message = String($("#repoCommitMessage").value || "").trim();
+    if(!message || message.length > 200){ toast("أدخل رسالة حفظ لا تتجاوز 200 حرف"); return; }
+    var base64 = bytes ? encodeBytesBase64(bytes) : encodeRepoTextBase64(content);
+    setRepoEditorBusy(true);
+    gbServerCall("/github/file", { repo: target.repo, path: target.path, content: base64, message: message }).then(function(res){
+      if(!res.ok) throw new Error(res.data.error || "تعذّر حفظ الملف في GitHub");
+      setRepoEditorBusy(false);
+      closeRepoTextEditor();
+      toast("حُفظ التعديل في " + target.path);
+      loadRepoFiles(target.repo, true);
+    }).catch(function(error){
+      toast(error && error.message ? error.message : "تعذّر حفظ الملف في GitHub");
+    }).finally(function(){ setRepoEditorBusy(false); });
+  }
+  function readRepoUploadBytes(fileObject){
+    if(fileObject && typeof fileObject.arrayBuffer === "function") return fileObject.arrayBuffer();
+    return new Promise(function(resolve, reject){
+      var reader = new FileReader();
+      reader.onload = function(){ resolve(reader.result); };
+      reader.onerror = function(){ reject(new Error("تعذّرت قراءة الملف المحدد")); };
+      reader.readAsArrayBuffer(fileObject);
+    });
+  }
+  function uploadRepoReplacement(repoName, path, fileObject){
+    if(!fileObject) return;
+    if(fileObject.size > MAX_REPO_UPLOAD_BYTES){ toast("الحد الأقصى لرفع ملف إلى المستودع هو 15 MiB"); return; }
+    if(!connected || !window.__gbToken){ toast("اربط حساب GitHub وأعد تفعيل التطبيق أولًا"); return; }
+    var state = repoBrowserState(repoName);
+    if(state.uploadingPath){ toast("انتظر اكتمال رفع الملف الحالي أولًا"); return; }
+    state.uploadingPath = path;
+    refreshRepoFileBrowser(repoName);
+    readRepoUploadBytes(fileObject).then(function(buffer){
+      var base64 = encodeBytesBase64(new Uint8Array(buffer));
+      var message = ("Replace " + path + " with " + (fileObject.name || "uploaded file") + " via GitBuild").slice(0, 200);
+      return gbServerCall("/github/file", { repo: repoName, path: path, content: base64, message: message });
+    }).then(function(res){
+      if(!res.ok) throw new Error(res.data.error || "تعذّر رفع الملف إلى المستودع");
+      toast("استُبدل الملف " + path + " في المستودع");
+      return loadRepoFiles(repoName, true);
+    }).catch(function(error){
+      toast(error && error.message ? error.message : "تعذّر رفع الملف إلى المستودع");
+    }).finally(function(){
+      state.uploadingPath = "";
+      refreshRepoFileBrowser(repoName);
+    });
+  }
   function renderSavedProjects(){
     var list = $("#savedProjectsList"), empty = $("#savedProjectsEmpty");
     if(!list || !empty) return;
@@ -3304,7 +3709,7 @@
       rebuild.type = "button";
       rebuild.className = "mini-btn";
       rebuild.setAttribute("data-rebuild-project", project.repoName);
-      rebuild.textContent = "اختيار ZIP وإعادة البناء";
+      rebuild.textContent = "تعديل المستودع";
       var open = document.createElement("button");
       open.type = "button";
       open.className = "mini-btn neutral";
@@ -3315,6 +3720,18 @@
       actionsButton.className = "mini-btn neutral";
       actionsButton.setAttribute("data-actions-repo", project.repoName);
       actionsButton.textContent = "GitHub Actions";
+      var rebuildFromRepo = document.createElement("button");
+      rebuildFromRepo.type = "button";
+      rebuildFromRepo.className = "mini-btn";
+      rebuildFromRepo.setAttribute("data-rebuild-from-repo", project.repoName);
+      rebuildFromRepo.textContent = "إعادة بناء";
+      var browseFiles = document.createElement("button");
+      browseFiles.type = "button";
+      browseFiles.className = "mini-btn neutral";
+      browseFiles.setAttribute("data-toggle-repo-files", project.repoName);
+      browseFiles.textContent = "تصفح ملفات المستودع";
+      actions.appendChild(rebuildFromRepo);
+      actions.appendChild(browseFiles);
       actions.appendChild(rebuild);
       actions.appendChild(open);
       actions.appendChild(actionsButton);
@@ -3328,6 +3745,11 @@
         actions.appendChild(download);
       }
       card.appendChild(actions);
+      var browser = document.createElement("div");
+      browser.className = "repo-browser";
+      browser.setAttribute("data-repo-file-browser", project.repoName);
+      card.appendChild(browser);
+      renderRepoFileBrowser(browser, project);
       list.appendChild(card);
     });
   }
@@ -3615,17 +4037,61 @@
     clearFile();
     showPage("page-home");
   });
+  $("#btnRepoEditorCancel").addEventListener("click", closeRepoTextEditor);
+  $("#repoEditorVeil").addEventListener("click", closeRepoTextEditor);
+  $("#btnRepoEditorSave").addEventListener("click", saveRepoTextEdit);
+  $("#repoUploadInput").addEventListener("change", function(){
+    var fileObject = this.files && this.files[0];
+    this.value = "";
+    var target = repoUploadTarget;
+    repoUploadTarget = null;
+    if(fileObject && target) uploadRepoReplacement(target.repo, target.path, fileObject);
+  });
   document.addEventListener("click", function(e){
-    var target = e.target && e.target.closest ? e.target.closest("[data-rebuild-project],[data-open-repo],[data-actions-repo],[data-download-repo],[data-share-repo]") : null;
+    var toggle = e.target && e.target.closest ? e.target.closest("[data-toggle-repo-files]") : null;
+    if(toggle){
+      var repoName = toggle.getAttribute("data-toggle-repo-files") || "";
+      var state = repoBrowserState(repoName);
+      state.open = !state.open;
+      refreshRepoFileBrowser(repoName);
+      if(state.open && !state.loaded) loadRepoFiles(repoName, false);
+      return;
+    }
+    var refresh = e.target && e.target.closest ? e.target.closest("[data-refresh-repo-files]") : null;
+    if(refresh){
+      loadRepoFiles(refresh.getAttribute("data-refresh-repo-files") || "", true);
+      return;
+    }
+    var editFile = e.target && e.target.closest ? e.target.closest("[data-repo-edit-file]") : null;
+    if(editFile){
+      openRepoTextEditor(editFile.getAttribute("data-repo-name") || "", editFile.getAttribute("data-repo-path") || "");
+      return;
+    }
+    var uploadFile = e.target && e.target.closest ? e.target.closest("[data-repo-upload-file]") : null;
+    if(uploadFile){
+      repoUploadTarget = {
+        repo: uploadFile.getAttribute("data-repo-name") || "",
+        path: uploadFile.getAttribute("data-repo-path") || ""
+      };
+      $("#repoUploadInput").click();
+    }
+  });
+  document.addEventListener("click", function(e){
+    var target = e.target && e.target.closest ? e.target.closest("[data-rebuild-project],[data-rebuild-from-repo],[data-open-repo],[data-actions-repo],[data-download-repo],[data-share-repo]") : null;
     if(!target) return;
+    if(target.hasAttribute("data-rebuild-from-repo")){
+      var projectToRebuild = findSavedProject(target.getAttribute("data-rebuild-from-repo"));
+      if(!projectToRebuild){ toast("المشروع المحفوظ غير متاح لهذا الحساب"); return; }
+      if(!connected || !window.__gbToken){ toast("اربط حساب GitHub وأعد تفعيل التطبيق أولًا"); return; }
+      startRealGitHubBuild(projectToRebuild.repoName, projectToRebuild, false);
+      return;
+    }
     if(target.hasAttribute("data-rebuild-project")){
       var savedProject = findSavedProject(target.getAttribute("data-rebuild-project"));
       if(!savedProject){ toast("المشروع المحفوظ غير متاح لهذا الحساب"); return; }
       if(!connected || !window.__gbToken){ toast("اربط حساب GitHub وأعد تفعيل التطبيق أولًا"); return; }
       setProjectRebuildMode(savedProject);
-      clearFile();
       showPage("page-home");
-      input.click();
       return;
     }
     var repoName = target.getAttribute("data-open-repo") || target.getAttribute("data-actions-repo")

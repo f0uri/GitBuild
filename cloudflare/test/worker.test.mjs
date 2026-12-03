@@ -57,6 +57,19 @@ async function issueActivation(env, code, deviceId, role = "owner") {
   return body.token;
 }
 
+async function storeGithubConnection(env, deviceId, login, accessToken) {
+  const connectionId = crypto.createHmac("sha256", env.CODE_PEPPER).update(deviceId).digest("base64url");
+  const iv = crypto.randomBytes(12);
+  const keyMaterial = await crypto.webcrypto.subtle.digest("SHA-256", Buffer.from(env.TOKEN_ENCRYPTION_KEY));
+  const aesKey = await crypto.webcrypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, ["encrypt"]);
+  const cipher = await crypto.webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, Buffer.from(accessToken));
+  await env.KV.put(`github:${connectionId}`, JSON.stringify({
+    token: `${iv.toString("base64url")}.${Buffer.from(cipher).toString("base64url")}`,
+    login,
+    connectedAt: new Date().toISOString(),
+  }));
+}
+
 function authorized(token, path, { method = "GET", body } = {}) {
   const headers = { Authorization: `Bearer ${token}` };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -316,27 +329,154 @@ test("creates a real GitHub repo, commits ZIP and workflow, then dispatches Acti
     assert.match(decodedWorkflow, /output\/app-debug\.apk/);
     assert.match(decodedWorkflow, /ROOT=""/);
     assert.ok(decodedWorkflow.includes('if [ -z "$ROOT" ]; then'));
+    assert.match(decodedWorkflow, /Build Android project from repository or ZIP/);
+    assert.match(decodedWorkflow, /\$GITHUB_WORKSPACE\/settings\.gradle\.kts/);
+    assert.ok(decodedWorkflow.includes('find "$GITHUB_WORKSPACE" -maxdepth 8 -type f -name gradlew -print'));
+    assert.ok(decodedWorkflow.includes('if [ -z "$ROOT" ] && [ -f "$GITHUB_WORKSPACE/source.zip" ]; then'));
+    assert.ok(decodedWorkflow.includes('find "$EXTRACTED_ROOT" -maxdepth 8 -type f -name gradlew -print'));
+    assert.ok(decodedWorkflow.includes('cp -- "$file" "$EXTRACTED_ROOT/$relative"'));
     assert.ok(requests.some(item => item.url.includes("/actions/workflows/android.yml/dispatches")));
   });
 });
 
-test("rebuild updates the existing owned repository files with their SHAs and dispatches Actions", async () => {
+test("repository file APIs list files, read UTF-8 text, and save text or binary replacements with the same GitHub session", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-repo-files";
+  const token = await issueActivation(env, "GB-REPO-FILES", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-repo-files-token");
+  const text = "<resources>\n  <string name=\"app\">Before</string>\n</resources>\n";
+  const textBase64 = Buffer.from(text, "utf8").toString("base64");
+  const binary = Buffer.from([0x00, 0xff, 0x01, 0x80]);
+  const binaryBase64 = binary.toString("base64");
+  const requests = [];
+
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || "GET";
+    const authorization = new Headers(init.headers).get("Authorization");
+    requests.push({ url, method, body: init.body, authorization });
+    assert.equal(authorization, "Bearer gho-repo-files-token");
+    if (url === "https://api.github.com/repos/actual-user/demo-app" && method === "GET") {
+      return jsonResponse({ name: "demo-app", owner: { login: "actual-user" }, default_branch: "main" });
+    }
+    if (url.includes("/git/trees/main?recursive=1") && method === "GET") {
+      return jsonResponse({ truncated: false, tree: [
+        { path: "app/src/main/strings.xml", type: "blob", size: Buffer.byteLength(text), sha: "text-sha" },
+        { path: "assets/icon.bin", type: "blob", size: binary.length, sha: "binary-sha" },
+        { path: "app", type: "tree", sha: "tree-sha" },
+      ] });
+    }
+    if (url.includes("/contents/app/src/main/strings.xml?ref=main") && method === "GET") {
+      return jsonResponse({ type: "file", encoding: "base64", content: textBase64, size: Buffer.byteLength(text), sha: "text-sha" });
+    }
+    if (url.includes("/contents/app/src/main/strings.xml") && method === "GET") {
+      return jsonResponse({ sha: "text-sha" });
+    }
+    if (url.includes("/contents/assets/icon.bin") && method === "GET") {
+      return jsonResponse({ sha: "binary-sha" });
+    }
+    if (url.includes("/contents/app/src/main/strings.xml") && method === "PUT") {
+      return jsonResponse({ content: { sha: "text-sha-updated" }, commit: { sha: "commit-text", html_url: "https://github.com/actual-user/demo-app/commit/commit-text" } });
+    }
+    if (url.includes("/contents/assets/icon.bin") && method === "PUT") {
+      return jsonResponse({ content: { sha: "binary-sha-updated" }, commit: { sha: "commit-binary", html_url: "https://github.com/actual-user/demo-app/commit/commit-binary" } });
+    }
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, async () => {
+    const list = await worker.fetch(authorized(token, "/github/files?repo=demo-app"), env);
+    assert.equal(list.status, 200);
+    const listing = await list.json();
+    assert.equal(listing.defaultBranch, "main");
+    assert.equal(listing.files.length, 2);
+    assert.deepEqual(listing.files.map(file => file.path), ["app/src/main/strings.xml", "assets/icon.bin"]);
+
+    const read = await worker.fetch(authorized(token,
+      "/github/file?repo=demo-app&path=" + encodeURIComponent("app/src/main/strings.xml")), env);
+    assert.equal(read.status, 200);
+    const readFile = await read.json();
+    assert.equal(readFile.content, text);
+    assert.equal(readFile.sha, "text-sha");
+
+    const updateText = Buffer.from(text.replace("Before", "After"), "utf8").toString("base64");
+    const saveText = await worker.fetch(authorized(token, "/github/file", {
+      method: "POST",
+      body: { repo: "demo-app", path: "app/src/main/strings.xml", content: updateText, message: "Update app text" },
+    }), env);
+    assert.equal(saveText.status, 200);
+    assert.equal((await saveText.json()).saved, true);
+
+    const saveBinary = await worker.fetch(authorized(token, "/github/file", {
+      method: "POST",
+      body: { repo: "demo-app", path: "assets/icon.bin", content: binaryBase64, message: "Replace binary asset" },
+    }), env);
+    assert.equal(saveBinary.status, 200);
+    assert.equal((await saveBinary.json()).saved, true);
+
+    const textUpdateRequest = requests.find(item => item.url.includes("/contents/app/src/main/strings.xml") && item.method === "PUT");
+    assert.equal(JSON.parse(textUpdateRequest.body).content, updateText);
+    assert.equal(JSON.parse(textUpdateRequest.body).sha, "text-sha");
+    const binaryUpdateRequest = requests.find(item => item.url.includes("/contents/assets/icon.bin") && item.method === "PUT");
+    assert.equal(JSON.parse(binaryUpdateRequest.body).content, binaryBase64);
+    assert.equal(JSON.parse(binaryUpdateRequest.body).sha, "binary-sha");
+    assert.ok(requests.every(item => item.authorization === "Bearer gho-repo-files-token"));
+  });
+});
+
+test("repository file APIs reject unsafe paths, binary text edits, and repositories not owned by the GitHub account", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-repo-path";
+  const token = await issueActivation(env, "GB-REPO-PATH", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-repo-path-token");
+  let githubRequests = 0;
+  await withFetch(async (input, init = {}) => {
+    githubRequests++;
+    const url = String(input);
+    if (url === "https://api.github.com/repos/actual-user/demo-app") {
+      return jsonResponse({ name: "demo-app", owner: { login: "actual-user" }, default_branch: "main" });
+    }
+    if (url.includes("/contents/assets/image.bin?ref=main")) {
+      return jsonResponse({ type: "file", encoding: "base64", content: Buffer.from([0, 255, 1]).toString("base64"), size: 3, sha: "binary-sha" });
+    }
+    if (url === "https://api.github.com/repos/actual-user/foreign-repo") {
+      return jsonResponse({ name: "foreign-repo", owner: { login: "someone-else" } });
+    }
+    throw new Error(`Unexpected ${init.method || "GET"} ${url}`);
+  }, async () => {
+    const unsafe = await worker.fetch(authorized(token,
+      "/github/file?repo=demo-app&path=" + encodeURIComponent("../secrets.txt")), env);
+    assert.equal(unsafe.status, 400);
+    assert.equal(githubRequests, 0, "unsafe paths are rejected before any GitHub API request");
+
+    const binary = await worker.fetch(authorized(token,
+      "/github/file?repo=demo-app&path=" + encodeURIComponent("assets/image.bin")), env);
+    assert.equal(binary.status, 415);
+
+    const foreign = await worker.fetch(authorized(token, "/github/files?repo=foreign-repo"), env);
+    assert.equal(foreign.status, 403);
+    assert.match((await foreign.json()).error, /مستودع تملكه/);
+  });
+});
+
+test("rebuild extracts a ZIP, commits matching repository files, and dispatches Actions", async () => {
   const env = makeEnv();
   const deviceId = "dev-device-rebuild-1";
   const token = await issueActivation(env, "GB-REBUILD-TEST", deviceId);
-  const connectionId = crypto.createHmac("sha256", env.CODE_PEPPER).update(deviceId).digest("base64url");
-  const iv = crypto.randomBytes(12);
-  const keyMaterial = await crypto.webcrypto.subtle.digest("SHA-256", Buffer.from(env.TOKEN_ENCRYPTION_KEY));
-  const aesKey = await crypto.webcrypto.subtle.importKey("raw", keyMaterial, { name: "AES-GCM" }, false, ["encrypt"]);
-  const cipher = await crypto.webcrypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, Buffer.from("gho-rebuild-token"));
-  await env.KV.put(`github:${connectionId}`, JSON.stringify({
-    token: `${iv.toString("base64url")}.${Buffer.from(cipher).toString("base64url")}`,
-    login: "actual-user",
-    connectedAt: new Date().toISOString(),
-  }));
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-rebuild-token");
 
-  const zipBase64 = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x47, 0x69, 0x74, 0x42, 0x75, 0x69, 0x6c, 0x64]).toString("base64");
+  const binaryAsset = new Uint8Array([0x00, 0xff, 0x01, 0x80]);
+  const binaryBase64 = Buffer.from(binaryAsset).toString("base64");
+  const zipBytes = zipSync({
+    "app/gradlew": strToU8("#!/bin/sh\n"),
+    "app/settings.gradle": strToU8("rootProject.name = 'demo'\n"),
+    "app/src/main/AndroidManifest.xml": strToU8("<manifest />\n"),
+    "app/src/main/res/drawable/icon.png": binaryAsset,
+  });
+  const zipBase64 = Buffer.from(zipBytes).toString("base64");
   const requests = [];
+  const blobBodies = [];
+  let treeBody = null;
+  let commitBody = null;
+  let refUpdateBody = null;
   await withFetch(async (input, init = {}) => {
     const url = String(input);
     const method = init.method || "GET";
@@ -353,17 +493,29 @@ test("rebuild updates the existing owned repository files with their SHAs and di
         owner: { login: "actual-user" },
       });
     }
-    if (url.includes("/contents/source.zip?ref=main") && method === "GET") {
-      return jsonResponse({ sha: "source-sha-old" });
+    if (url.endsWith("/git/ref/heads/main") && method === "GET") {
+      return jsonResponse({ object: { sha: "head-commit-sha" } });
     }
-    if (url.includes("/contents/.github/workflows/android.yml?ref=main") && method === "GET") {
-      return jsonResponse({ sha: "workflow-sha-old" });
+    if (url.endsWith("/git/commits/head-commit-sha") && method === "GET") {
+      return jsonResponse({ tree: { sha: "base-tree-sha" } });
     }
-    if (url.includes("/contents/source.zip") && method === "PUT") {
-      return jsonResponse({ content: { path: "source.zip" } });
+    if (url.endsWith("/git/blobs") && method === "POST") {
+      const blob = JSON.parse(init.body);
+      blobBodies.push(blob);
+      if (blob.content === binaryBase64) return jsonResponse({ sha: "icon-blob-sha" });
+      throw new Error("Unexpected blob payload");
     }
-    if (url.includes("/contents/.github/workflows/android.yml") && method === "PUT") {
-      return jsonResponse({ content: { path: ".github/workflows/android.yml" } });
+    if (url.endsWith("/git/trees") && method === "POST") {
+      treeBody = JSON.parse(init.body);
+      return jsonResponse({ sha: "new-tree-sha" });
+    }
+    if (url.endsWith("/git/commits") && method === "POST") {
+      commitBody = JSON.parse(init.body);
+      return jsonResponse({ sha: "new-commit-sha" });
+    }
+    if (url.endsWith("/git/refs/heads/main") && method === "PATCH") {
+      refUpdateBody = JSON.parse(init.body);
+      return jsonResponse({ ref: "refs/heads/main", object: { sha: "new-commit-sha" } });
     }
     if (url.includes("/actions/workflows/android.yml/dispatches") && method === "POST") {
       return jsonResponse({}, 204);
@@ -379,14 +531,92 @@ test("rebuild updates the existing owned repository files with their SHAs and di
     assert.equal(result.rebuilt, true);
     assert.equal(result.repository.fullName, "actual-user/demo-app");
     assert.equal(result.repository.htmlUrl, "https://github.com/actual-user/demo-app");
+    assert.equal(result.updatedFiles, 4);
+    assert.equal(result.sourceBytes, zipBytes.length);
     assert.equal(result.state, "queued");
-    assert.equal(requests.length, 6);
+    assert.equal(requests.length, 8);
+    assert.equal(blobBodies.length, 1);
+    assert.equal(blobBodies.every(blob => blob.encoding === "base64"), true);
     assert.equal(requests.some(item => item.url === "https://api.github.com/user/repos"), false);
-    const sourceUpdate = requests.find(item => item.url.includes("/contents/source.zip") && item.method === "PUT");
-    const workflowUpdate = requests.find(item => item.url.includes("/contents/.github/workflows/android.yml") && item.method === "PUT");
-    assert.equal(JSON.parse(sourceUpdate.body).sha, "source-sha-old");
-    assert.equal(JSON.parse(sourceUpdate.body).content, zipBase64);
-    assert.equal(JSON.parse(workflowUpdate.body).sha, "workflow-sha-old");
+    assert.ok(requests.some(item => item.url.includes("/actions/workflows/android.yml/dispatches")));
+
+    assert.equal(treeBody.base_tree, "base-tree-sha");
+    const entries = new Map(treeBody.tree.map(entry => [entry.path, entry]));
+    assert.equal(entries.get("app/settings.gradle").content, "rootProject.name = 'demo'\n");
+    assert.equal(entries.get("app/src/main/AndroidManifest.xml").content, "<manifest />\n");
+    assert.equal(entries.get("app/src/main/res/drawable/icon.png").sha, "icon-blob-sha");
+    assert.equal(entries.has("source.zip"), false, "the existing source.zip stays untouched as a fallback");
+    assert.match(entries.get(".github/workflows/android.yml").content, /find "\$GITHUB_WORKSPACE" -maxdepth 8 -type f -name gradlew -print/);
+    assert.equal(commitBody.tree, "new-tree-sha");
+    assert.deepEqual(commitBody.parents, ["head-commit-sha"]);
+    assert.deepEqual(refUpdateBody, { sha: "new-commit-sha", force: false });
+  });
+});
+
+test("ZIP rebuild rejects traversal paths before making any GitHub API request", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-rebuild-zip-path";
+  const token = await issueActivation(env, "GB-REBUILD-ZIP-PATH", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-rebuild-zip-path-token");
+  const zipBase64 = Buffer.from(zipSync({ "../escape.txt": strToU8("not safe") })).toString("base64");
+  let githubRequests = 0;
+
+  await withFetch(async () => {
+    githubRequests++;
+    throw new Error("GitHub must not be called for an unsafe ZIP path");
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/rebuild", {
+      method: "POST",
+      body: { repoName: "demo-app", zipBase64 },
+    }), env);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /مسار/);
+    assert.equal(githubRequests, 0);
+  });
+});
+
+test("rebuild reuses committed repository files without requiring or uploading source.zip", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-rebuild-from-repo";
+  const token = await issueActivation(env, "GB-REBUILD-FROM-REPO", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-rebuild-from-repo-token");
+  const requests = [];
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || "GET";
+    const body = init.body;
+    requests.push({ url, method, body });
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer gho-rebuild-from-repo-token");
+    if (url === "https://api.github.com/repos/actual-user/demo-app" && method === "GET") {
+      return jsonResponse({ name: "demo-app", full_name: "actual-user/demo-app", html_url: "https://github.com/actual-user/demo-app", private: false, default_branch: "main", owner: { login: "actual-user" } });
+    }
+    if (url.includes("/contents/.github/workflows/android.yml?ref=main") && method === "GET") {
+      return jsonResponse({ sha: "workflow-sha-old" });
+    }
+    if (url.includes("/contents/gradlew?ref=main") && method === "GET") return jsonResponse({ sha: "wrapper-sha" });
+    if (url.includes("/contents/source.zip?ref=main") && method === "GET") return jsonResponse({ message: "Not Found" }, 404);
+    if ((url.includes("/contents/settings.gradle?ref=main") || url.includes("/contents/settings.gradle.kts?ref=main")) && method === "GET") {
+      return jsonResponse({ message: "Not Found" }, 404);
+    }
+    if (url.includes("/contents/.github/workflows/android.yml") && method === "PUT") {
+      return jsonResponse({ content: { path: ".github/workflows/android.yml" } });
+    }
+    if (url.includes("/actions/workflows/android.yml/dispatches") && method === "POST") {
+      return jsonResponse({}, 204);
+    }
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/rebuild", {
+      method: "POST",
+      body: { repoName: "demo-app" },
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(result.rebuilt, true);
+    assert.equal(result.reusedExistingSource, true);
+    assert.equal(result.sourceBytes, null);
+    assert.equal(requests.filter(item => item.method === "PUT" && item.url.includes("source.zip")).length, 0);
+    assert.ok(requests.some(item => item.method === "PUT" && item.url.includes(".github/workflows/android.yml")));
     assert.ok(requests.some(item => item.url.includes("/actions/workflows/android.yml/dispatches")));
   });
 });
@@ -413,7 +643,7 @@ test("rebuild rejects repositories owned by a different GitHub account", async (
   }, async () => {
     const response = await worker.fetch(authorized(token, "/github/rebuild", {
       method: "POST",
-      body: { repoName: "foreign-repo", zipBase64: Buffer.from([0x50, 0x4b, 0x03, 0x04]).toString("base64") },
+      body: { repoName: "foreign-repo", zipBase64: Buffer.from(zipSync({ "settings.gradle": strToU8("rootProject.name = 'foreign'") })).toString("base64") },
     }), env);
     assert.equal(response.status, 403);
     assert.match((await response.json()).error, /مستودع تملكه/);
