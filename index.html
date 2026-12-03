@@ -4069,16 +4069,17 @@
     return apkInstallBridge() ? "تنزيل APK وتثبيته" : "تنزيل APK";
   }
   window.__gitBuildApkInstall = function(event){
-    var btn = $("#btnInstall"), label = $("#installLabel");
+    var btn = $("#btnInstall"), label = $("#installLabel"), bar = $("#installBar");
     var status = event && event.status ? String(event.status) : "";
     if(status === "downloading"){
       if(btn) btn.disabled = true;
+      var progress = Number(event.progress);
       if(label){
-        var progress = Number(event.progress);
         label.textContent = Number.isFinite(progress) && progress >= 0
           ? "جارٍ تنزيل APK… " + Math.round(progress) + "%"
           : "جارٍ تنزيل APK من GitHub…";
       }
+      if(bar) bar.style.width = (Number.isFinite(progress) && progress > 0 ? Math.min(100, progress) : 3) + "%";
       return;
     }
     if(status === "extracting"){
@@ -4087,6 +4088,7 @@
     }
     if(status === "permission_required"){
       if(btn) btn.disabled = false;
+      if(bar) bar.style.width = "0%";
       if(label) label.textContent = apkInstallActionLabel();
       toast("اسمح لـ GitBuild بتثبيت التطبيقات من إعدادات Android ثم اضغط الزر مرة أخرى");
       return;
@@ -4094,11 +4096,16 @@
     if(status === "install_prompt"){
       if(btn) btn.disabled = false;
       if(label) label.textContent = "إعادة التثبيت داخل التطبيق";
+      if(bar){
+        bar.style.width = "100%";
+        setTimeout(function(){ if(bar) bar.style.width = "0%"; }, 1400);
+      }
       toast("أكمل التثبيت من نافذة Android");
       return;
     }
     if(status === "error"){
       if(btn) btn.disabled = false;
+      if(bar) bar.style.width = "0%";
       if(label) label.textContent = apkInstallActionLabel();
       toast(event && event.message ? event.message : "تعذّر تجهيز APK للتثبيت");
     }
