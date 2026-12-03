@@ -621,7 +621,10 @@
   .icon-remove.show{display:grid}
 
   /* repository list and sharing */
-  .card-actions{display:flex;gap:8px;margin-top:11px}
+  .card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
+  .card-actions .mini-btn{flex:1 1 132px;min-width:0;padding-inline:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card-actions .mini-btn.repo-edit-primary{flex-basis:100%;border-color:rgba(201,150,46,.52);background:linear-gradient(130deg,rgba(201,150,46,.2),rgba(201,150,46,.08));color:var(--gold-txt)}
+  .proj .repo-browser{margin-bottom:2px}
   .mini-btn{
     flex:1;border:1px solid rgba(201,150,46,.4);background:rgba(201,150,46,.1);color:var(--gold-txt);
     border-radius:12px;min-height:40px;font-size:13px;font-weight:600;font-family:inherit;
@@ -3369,6 +3372,36 @@
     };
     return repoBrowserStates[key];
   }
+  /* يعمل متصفح الملفات مع أي مستودع من قائمة GitHub، لا مع المشاريع المحفوظة فقط. */
+  function repoDescriptorFor(repoName){
+    var name = String(repoName || "");
+    if(!name) return null;
+    var saved = findSavedProject(name);
+    if(saved){
+      return {
+        repoName: saved.repoName || name,
+        projectName: saved.projectName || saved.repoName || name,
+        repositoryUrl: saved.repositoryUrl || "",
+        private: !!saved.private,
+        savedLocally: true
+      };
+    }
+    var listing = null;
+    (Array.isArray(library) ? library : []).forEach(function(item){
+      if(!listing && String(item && item.repo || "").toLowerCase() === name.toLowerCase()) listing = item;
+    });
+    if(!listing) return null;
+    return {
+      repoName: listing.repo || name,
+      projectName: listing.repo || name,
+      repositoryUrl: listing.htmlUrl || "",
+      private: !!listing.private,
+      savedLocally: false
+    };
+  }
+  function repoProjectName(project){
+    return String(project && (project.repoName || project.repo) || "");
+  }
   function repoFileSizeLabel(value){
     if(value == null || value === "") return "حجم غير متاح";
     var size = Number(value);
@@ -3411,7 +3444,7 @@
       edit.className = "mini-btn neutral";
       edit.textContent = "تحرير";
       edit.setAttribute("data-repo-edit-file", "");
-      edit.setAttribute("data-repo-name", project.repoName);
+      edit.setAttribute("data-repo-name", repoProjectName(project));
       edit.setAttribute("data-repo-path", String(file.path || ""));
       edit.disabled = Number(file.size) > 1024 * 1024;
       if(edit.disabled) edit.title = "تحرير النصوص حتى 1 MiB؛ يمكن استبدال الملف بزر رفع ملف";
@@ -3420,7 +3453,7 @@
       upload.className = "mini-btn neutral";
       upload.textContent = state.uploadingPath === file.path ? "جارٍ الرفع…" : "رفع ملف";
       upload.setAttribute("data-repo-upload-file", "");
-      upload.setAttribute("data-repo-name", project.repoName);
+      upload.setAttribute("data-repo-name", repoProjectName(project));
       upload.setAttribute("data-repo-path", String(file.path || ""));
       upload.disabled = Boolean(state.uploadingPath);
       actions.appendChild(edit);
@@ -3437,9 +3470,10 @@
     }
   }
   function renderRepoFileBrowser(container, project){
-    var state = repoBrowserState(project.repoName);
+    var repoName = repoProjectName(project);
+    var state = repoBrowserState(repoName);
     var toggle = container.parentNode && container.parentNode.querySelector("[data-toggle-repo-files]");
-    if(toggle) toggle.textContent = state.open ? "إخفاء ملفات المستودع" : "تصفح ملفات المستودع";
+    if(toggle) toggle.textContent = state.open ? "إخفاء ملفات المستودع" : "تعديل الملفات";
     container.hidden = !state.open;
     if(!state.open) return;
     container.innerHTML = "";
@@ -3461,7 +3495,7 @@
     refresh.type = "button";
     refresh.className = "mini-btn neutral";
     refresh.textContent = "تحديث";
-    refresh.setAttribute("data-refresh-repo-files", project.repoName);
+    refresh.setAttribute("data-refresh-repo-files", repoName);
     tools.appendChild(search);
     tools.appendChild(refresh);
     container.appendChild(tools);
@@ -3501,8 +3535,10 @@
   function refreshRepoFileBrowser(repoName){
     var normalized = String(repoName || "").toLowerCase();
     document.querySelectorAll("[data-repo-file-browser]").forEach(function(container){
-      var project = findSavedProject(container.getAttribute("data-repo-file-browser"));
-      if(project && String(project.repoName || "").toLowerCase() === normalized) renderRepoFileBrowser(container, project);
+      var browserRepo = String(container.getAttribute("data-repo-file-browser") || "");
+      if(browserRepo.toLowerCase() !== normalized) return;
+      var project = repoDescriptorFor(browserRepo);
+      if(project) renderRepoFileBrowser(container, project);
     });
   }
   function loadRepoFiles(repoName, force){
@@ -3727,11 +3763,11 @@
       rebuildFromRepo.textContent = "إعادة بناء";
       var browseFiles = document.createElement("button");
       browseFiles.type = "button";
-      browseFiles.className = "mini-btn neutral";
+      browseFiles.className = "mini-btn repo-edit-primary";
       browseFiles.setAttribute("data-toggle-repo-files", project.repoName);
-      browseFiles.textContent = "تصفح ملفات المستودع";
-      actions.appendChild(rebuildFromRepo);
+      browseFiles.textContent = "تعديل الملفات";
       actions.appendChild(browseFiles);
+      actions.appendChild(rebuildFromRepo);
       actions.appendChild(rebuild);
       actions.appendChild(open);
       actions.appendChild(actionsButton);
@@ -3771,14 +3807,22 @@
         + '<div style="min-width:0"><b>' + repoEsc + '</b><span>' + esc(detail) + '</span></div>'
         + badge + '</div>';
       var actions = '<div class="card-actions">'
+        + '<button type="button" class="mini-btn repo-edit-primary" data-toggle-repo-files="' + repoEsc + '">تعديل الملفات</button>'
+        + '<button type="button" class="mini-btn" data-rebuild-from-repo="' + repoEsc + '">إعادة بناء</button>'
         + '<button type="button" class="mini-btn neutral" data-open-repo="' + repoEsc + '">فتح المستودع</button>'
-        + '<button type="button" class="mini-btn" data-actions-repo="' + repoEsc + '">GitHub Actions</button>'
-        + (p.runId ? '<button type="button" class="mini-btn" data-download-repo="' + repoEsc + '" data-run-id="' + esc(String(p.runId)) + '">تنزيل APK</button>' : '')
+        + '<button type="button" class="mini-btn neutral" data-actions-repo="' + repoEsc + '">GitHub Actions</button>'
+        + (p.runId ? '<button type="button" class="mini-btn neutral" data-download-repo="' + repoEsc + '" data-run-id="' + esc(String(p.runId)) + '">تنزيل APK</button>' : '')
         + '</div>';
       var card = document.createElement("div");
       card.className = "glass proj"; card.style.display = "block";
       card.innerHTML = head + actions;
       pl.appendChild(card);
+      var browser = document.createElement("div");
+      browser.className = "repo-browser";
+      browser.setAttribute("data-repo-file-browser", p.repo);
+      browser.hidden = true;
+      card.appendChild(browser);
+      renderRepoFileBrowser(browser, p);
       var scard = document.createElement("div");
       scard.className = "glass proj"; scard.style.display = "block";
       scard.innerHTML = head + '<div class="card-actions"><button type="button" class="mini-btn" data-share-repo="' + repoEsc + '">' + LINK_ICON + ' نسخ رابط المستودع</button></div>';
@@ -4052,9 +4096,18 @@
     if(toggle){
       var repoName = toggle.getAttribute("data-toggle-repo-files") || "";
       var state = repoBrowserState(repoName);
-      state.open = !state.open;
+      var opening = !state.open;
+      state.open = opening;
       refreshRepoFileBrowser(repoName);
-      if(state.open && !state.loaded) loadRepoFiles(repoName, false);
+      if(opening){
+        loadRepoFiles(repoName, false);
+        document.querySelectorAll("[data-repo-file-browser]").forEach(function(container){
+          if(String(container.getAttribute("data-repo-file-browser") || "").toLowerCase() !== repoName.toLowerCase()) return;
+          if(container.parentNode && container.parentNode.contains(toggle)){
+            container.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        });
+      }
       return;
     }
     var refresh = e.target && e.target.closest ? e.target.closest("[data-refresh-repo-files]") : null;
@@ -4080,10 +4133,11 @@
     var target = e.target && e.target.closest ? e.target.closest("[data-rebuild-project],[data-rebuild-from-repo],[data-open-repo],[data-actions-repo],[data-download-repo],[data-share-repo]") : null;
     if(!target) return;
     if(target.hasAttribute("data-rebuild-from-repo")){
-      var projectToRebuild = findSavedProject(target.getAttribute("data-rebuild-from-repo"));
-      if(!projectToRebuild){ toast("المشروع المحفوظ غير متاح لهذا الحساب"); return; }
+      var rebuildRepoName = target.getAttribute("data-rebuild-from-repo") || "";
+      var projectToRebuild = repoDescriptorFor(rebuildRepoName);
+      if(!projectToRebuild){ toast("المستودع غير متاح لهذا الحساب"); return; }
       if(!connected || !window.__gbToken){ toast("اربط حساب GitHub وأعد تفعيل التطبيق أولًا"); return; }
-      startRealGitHubBuild(projectToRebuild.repoName, projectToRebuild, false);
+      startRealGitHubBuild(projectToRebuild.repoName || rebuildRepoName, projectToRebuild, false);
       return;
     }
     if(target.hasAttribute("data-rebuild-project")){

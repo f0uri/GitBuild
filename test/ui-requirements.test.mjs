@@ -174,12 +174,28 @@ test("saved repository browser offers per-file edit and replace actions, authent
   assert.match(html, /gbServerCall\("\/github\/file", \{ repo: target\.repo, path: target\.path, content: base64, message: message \}\)/);
   assert.match(html, /function gbServerRequest\(path, method, body\)[\s\S]*?headers\.Authorization = "Bearer " \+ window\.__gbToken/);
   assert.match(html, /data-rebuild-from-repo/);
-  assert.match(html, /startRealGitHubBuild\(projectToRebuild\.repoName, projectToRebuild, false\)/);
+  assert.match(html, /startRealGitHubBuild\(projectToRebuild\.repoName \|\| rebuildRepoName, projectToRebuild, false\)/);
   assert.match(html, /request\.projectZip \? readFileAsDataUrl\(request\.projectZip\)/);
   assert.match(html, /if\(zipBase64\) body\.zipBase64 = zipBase64/);
   assert.match(worker, /async function rebuildBuild[\s\S]*?const hasZip = body\.zipBase64 != null/);
-  assert.match(html, /browseFiles\.textContent = "تصفح ملفات المستودع"/);
+  assert.match(html, /browseFiles\.textContent = "تعديل الملفات"/);
   assert.match(html, /rebuildFromRepo\.textContent = "إعادة بناء"/);
+});
+
+test("the GitHub repository list offers in-app file editing and a ZIP-free rebuild for every repository", () => {
+  const renderLibrary = html.slice(html.indexOf("function renderLibrary()"), html.indexOf("function deepCopyLibrary"));
+  assert.ok(renderLibrary.includes('data-toggle-repo-files="'), "every GitHub repository needs an in-app edit button");
+  assert.ok(renderLibrary.includes('data-rebuild-from-repo="'), "every GitHub repository needs a rebuild button");
+  assert.ok(renderLibrary.includes('data-open-repo="'), "the open-on-GitHub button stays available");
+  assert.match(renderLibrary, />تعديل الملفات</);
+  assert.match(renderLibrary, />إعادة بناء</);
+  assert.match(renderLibrary, />فتح المستودع</);
+  assert.match(renderLibrary, /data-repo-file-browser/);
+  assert.match(renderLibrary, /renderRepoFileBrowser\(browser, p\)/);
+  assert.match(html, /function repoDescriptorFor\(repoName\)[\s\S]*?findSavedProject\(name\)[\s\S]*?\(Array\.isArray\(library\) \? library : \[\]\)/);
+  assert.match(html, /function refreshRepoFileBrowser\(repoName\)[\s\S]*?repoDescriptorFor\(browserRepo\)/);
+  assert.match(html, /var rebuildRepoName = target\.getAttribute\("data-rebuild-from-repo"\) \|\| "";[\s\S]*?repoDescriptorFor\(rebuildRepoName\)[\s\S]*?startRealGitHubBuild\(projectToRebuild\.repoName \|\| rebuildRepoName, projectToRebuild, false\)/);
+  assert.match(html, /var opening = !state\.open;[\s\S]*?if\(opening\)\{[\s\S]*?loadRepoFiles\(repoName, false\)/);
 });
 
 test("APK file edit remains local, is saved into the archive, and preserves binary XML handling", () => {
