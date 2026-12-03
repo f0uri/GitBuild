@@ -150,7 +150,7 @@ test("saved repository editing offers ZIP update and an in-app file browser", ()
   assert.ok(home.includes('id="btnOpenSavedRepoFiles"'));
   assert.ok(home.includes("<strong>تعديل الملفات</strong>"));
   assert.ok(home.includes('id="repoZipInput" accept=".zip,application/zip" hidden'));
-  assert.match(html, /if\(setFile\(zipFile\)\) startRealGitHubBuild\(project\.repoName, project, true, false\)/);
+  assert.match(html, /if\(setFile\(zipFile\)\) startRealGitHubBuild\(project\.repoName, project, true\)/);
   assert.match(html, /repoBrowserState\(repoName\)\.open = true/);
   assert.ok(html.includes('showPage("page-projects");'));
   assert.match(html, /loadRepoFiles\(repoName, false\)/);
@@ -371,4 +371,51 @@ test("the running GitHub step is labelled in Arabic under the bar", () => {
   assert.match(html, /function buildStepLabel\(name\)\{/);
   assert.ok(html.includes('return text;'), "unknown steps keep their GitHub name");
   assert.ok(html.includes('$("#buildProgressStep").textContent = buildStepLabel(currentStep.name);'));
+});
+
+test("the chosen icon is applied to saved-project ZIP uploads", () => {
+  assert.ok(html.includes('if(setFile(zipFile)) startRealGitHubBuild(project.repoName, project, true);'),
+    "the saved-project ZIP upload must keep the icon");
+  assert.ok(!html.includes("startRealGitHubBuild(project.repoName, project, true, false)"));
+  assert.ok(html.includes('var persistedIcon = savedProject && savedProject.iconData ? savedProject.iconData : "";'));
+  assert.ok(html.includes("var selectedIcon = includeSelectedIcon === false ? (persistedIcon || null) : (userIconData || persistedIcon || null);"));
+  assert.ok(html.includes('return prepareProjectZip(') || html.includes("prepareProjectZip(selected.source, selectedIcon)"));
+  assert.ok(html.includes("iconData: selectedIcon"));
+});
+
+test("rebuild downloads source.zip, injects the stored icon, and re-uploads it before building", () => {
+  assert.ok(worker.includes('url.pathname === "/github/source"'));
+  assert.match(html, /function fetchRepoSourceZip\(repoName\)\{/);
+  assert.ok(html.includes('gbApi() + "/github/source?repo=" + encodeURIComponent(repoName)'));
+  assert.match(html, /function prepareIconRebuild\(project, iconDataUrl\)\{/);
+  assert.ok(html.includes("return fetchRepoSourceZip(project.repoName).then(function(blob){"));
+  assert.ok(html.includes("return prepareProjectZip(blob, iconDataUrl);"));
+  assert.ok(html.includes("return inspectProjectZip(projectZip).then(function(scan){"));
+  assert.ok(html.includes("prepareIconRebuild(savedProject, selectedIcon)"));
+  assert.ok(html.includes("iconData: selectedIcon"));
+  assert.ok(html.includes("fromRepository: false"));
+  assert.ok(html.includes("سيُبنى المشروع بأيقونته الحالية"), "a failed icon download falls back to a plain rebuild");
+  assert.ok(html.includes("iconOnly: true"), "the icon rebuild is marked so only icon files are committed");
+  assert.ok(html.includes("if(zipBase64 && request.iconOnly) body.iconOnly = true;"));
+  assert.ok(worker.includes("const iconOnly = body.iconOnly === true;"));
+  assert.ok(worker.includes("const previous = previousByPath.get(entry.path);"));
+  assert.ok(worker.includes("return !previous || !sameBytes(previous, entry.bytes);"));
+});
+
+test("the selected icon is stored with the saved project and reused automatically", () => {
+  assert.ok(html.includes('var SAVED_PROJECTS_KEY = "gitbuild.saved-projects.v1";'));
+  assert.ok(html.includes('iconData: typeof item.iconData === "string" && item.iconData.indexOf("data:image/") === 0 && item.iconData.length <= 400000 ? item.iconData : "",'));
+  assert.ok(html.includes("if(info.iconData) project.iconData = String(info.iconData).slice(0, 400000);"));
+  assert.ok(html.includes("iconData: saved.iconData || \"\","));
+  assert.match(html, /function applyStoredProjectIcon\(owner, repoName, stored\)\{/);
+  assert.match(html, /function persistProjectIcon\(owner, repoName, dataUrl\)\{/);
+  assert.match(html, /function iconForStorage\(dataUrl\)\{/);
+  assert.match(html, /function persistSelectedIcon\(\)\{/);
+  assert.match(html, /function clearPersistedIcon\(\)\{/);
+  assert.ok(html.includes('userIconData = selectedSavedProject.iconData || null;'));
+  assert.ok(html.includes("renderIconSelection();"));
+  assert.ok(html.includes("persistSelectedIcon();"), "picking an icon saves it with the project");
+  assert.ok(html.includes("clearPersistedIcon();"), "removing an icon clears it from the project");
+  assert.ok(html.includes("if(request.iconData) persistProjectIcon(activeBuildContext.owner, activeBuildContext.repoName, request.iconData);"));
+  assert.ok(html.includes("canvas.toDataURL(\"image/png\")"), "stored icons are downscaled for localStorage");
 });

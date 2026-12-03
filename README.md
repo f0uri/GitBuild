@@ -62,6 +62,7 @@ gradle :app:assembleDebug
 ## بنية مشروع أندرويد
 
 - `android/app/src/main/java/com/f0uri/gitbuild/MainActivity.java` — WebView + رفع الملفات + حفظ التنزيلات + تثبيت APK المبني مباشرة.
+- الأيقونة المختارة تُضمَّن في ZIP عند الرفع الأول و«رفع ملف ZIP» لمشروع محفوظ، وتُحفظ مع المشروع المحفوظ (نسخة 256×256) وتُطبَّق تلقائيًا في كل «إعادة بناء»: ينزّل التطبيق `source.zip` من المستودع عبر `GET /github/source`، يحقن الأيقونة بنفس مسار `prepareProjectZip`، ثم يعيد رفعه مع البناء.
 - `android/app/src/main/java/com/f0uri/gitbuild/ApkInstallProvider.java` — مزوّد `content://` يشارك ملف APK المؤقت مع مثبّت النظام (بنفس فكرة FileProvider، بلا تبعيات).
 - `android/app/src/main/assets/index.html` — يُنسخ من جذر المستودع تلقائيًا عند البناء.
 - `android/app/src/main/res/` — الأيقونات والثيم.

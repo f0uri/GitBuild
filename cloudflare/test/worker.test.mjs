@@ -1055,3 +1055,175 @@ test("build status exposes per-job steps with names, statuses, and conclusions f
     assert.equal(result.steps[0].jobName, "Build Android APK");
   });
 });
+
+test("downloads the repository source.zip so the app can inject the chosen icon", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-source-zip";
+  const token = await issueActivation(env, "GB-SOURCE-ZIP", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-source-zip-token");
+  const archive = zipSync({ "settings.gradle": strToU8("rootProject.name = 'demo'\n") });
+  const requests = [];
+
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || "GET";
+    requests.push({ url, method, authorization: new Headers(init.headers).get("Authorization") });
+    if (url === "https://api.github.com/repos/actual-user/demo-app" && method === "GET") {
+      return jsonResponse({ name: "demo-app", full_name: "actual-user/demo-app", html_url: "https://github.com/actual-user/demo-app", private: true, default_branch: "main", owner: { login: "actual-user" } });
+    }
+    if (url.includes("/contents/source.zip?ref=main") && method === "GET") {
+      return jsonResponse({
+        type: "file",
+        size: archive.length,
+        encoding: "base64",
+        content: Buffer.from(archive).toString("base64"),
+        download_url: "https://raw.example/source.zip",
+      });
+    }
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/source?repo=demo-app"), env);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Content-Type"), "application/zip");
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    assert.deepEqual(bytes, archive);
+    assert.ok(requests.every(item => item.authorization === "Bearer gho-source-zip-token"), "token stays on GitHub API calls only");
+  });
+});
+
+test("falls back to the signed download URL for large source.zip files and rejects missing ones", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-source-zip-large";
+  const token = await issueActivation(env, "GB-SOURCE-ZIP-LARGE", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-source-zip-large-token");
+  const archive = zipSync({ "app/build.gradle": strToU8("plugins { id 'com.android.application' }\n") });
+
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    if (url === "https://api.github.com/repos/actual-user/demo-app") {
+      return jsonResponse({ name: "demo-app", full_name: "actual-user/demo-app", html_url: "https://github.com/actual-user/demo-app", private: true, default_branch: "main", owner: { login: "actual-user" } });
+    }
+    if (url.includes("/contents/source.zip?ref=main")) {
+      return jsonResponse({
+        type: "file",
+        size: archive.length,
+        encoding: "none",
+        content: "",
+        download_url: "https://raw.example/source-large.zip",
+      });
+    }
+    if (url === "https://raw.example/source-large.zip") {
+      assert.equal(new Headers(init.headers).get("Authorization"), null, "the OAuth token must not leak to the signed download host");
+      return new Response(archive, { status: 200, headers: { "Content-Type": "application/octet-stream" } });
+    }
+    throw new Error(`Unexpected ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/source?repo=demo-app"), env);
+    assert.equal(response.status, 200);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), archive);
+  });
+
+  await withFetch(async input => {
+    const url = String(input);
+    if (url === "https://api.github.com/repos/actual-user/demo-app") {
+      return jsonResponse({ name: "demo-app", full_name: "actual-user/demo-app", html_url: "https://github.com/actual-user/demo-app", private: true, default_branch: "main", owner: { login: "actual-user" } });
+    }
+    if (url.includes("/contents/source.zip?ref=main")) return jsonResponse({ message: "Not Found" }, 404);
+    throw new Error(`Unexpected ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/source?repo=demo-app"), env);
+    const result = await response.json();
+    assert.equal(response.status, 404);
+    assert.equal(result.code, "missing_source_zip");
+    assert.match(result.error, /أعد رفع ملف ZIP/);
+  });
+});
+
+test("icon-only rebuild commits just the icon changes and never reverts newer repository files", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-icon-only";
+  const token = await issueActivation(env, "GB-ICON-ONLY", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-icon-only-token");
+
+  const binaryAsset = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 7, 7, 7]);
+  const originalZip = zipSync({
+    "settings.gradle": strToU8("rootProject.name = 'demo'\n"),
+    "app/build.gradle": strToU8("plugins { id 'com.android.application' }\n"),
+  });
+  const iconZip = zipSync({
+    "settings.gradle": strToU8("rootProject.name = 'demo'\n"),
+    "app/build.gradle": strToU8("plugins { id 'com.android.application' }\n"),
+    "app/src/main/res/mipmap-hdpi/ic_launcher.png": binaryAsset,
+  });
+  const iconZipBase64 = Buffer.from(iconZip).toString("base64");
+  const binaryBase64 = Buffer.from(binaryAsset).toString("base64");
+  let treeBody = null;
+
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || "GET";
+    if (url === "https://api.github.com/repos/actual-user/demo-app" && method === "GET") {
+      return jsonResponse({ name: "demo-app", full_name: "actual-user/demo-app", html_url: "https://github.com/actual-user/demo-app", private: true, default_branch: "main", owner: { login: "actual-user" } });
+    }
+    if (url.includes("/contents/source.zip?ref=main") && method === "GET") {
+      return jsonResponse({ type: "file", size: originalZip.length, encoding: "base64", content: Buffer.from(originalZip).toString("base64") });
+    }
+    if (url.endsWith("/git/ref/heads/main") && method === "GET") return jsonResponse({ object: { sha: "head-commit-sha" } });
+    if (url.endsWith("/git/commits/head-commit-sha") && method === "GET") return jsonResponse({ tree: { sha: "base-tree-sha" } });
+    if (url.endsWith("/git/blobs") && method === "POST") {
+      const blob = JSON.parse(init.body);
+      assert.equal(blob.content, binaryBase64, "only the new icon is uploaded as a blob");
+      return jsonResponse({ sha: "icon-blob-sha" });
+    }
+    if (url.endsWith("/git/trees") && method === "POST") {
+      treeBody = JSON.parse(init.body);
+      return jsonResponse({ sha: "new-tree-sha" });
+    }
+    if (url.endsWith("/git/commits") && method === "POST") return jsonResponse({ sha: "new-commit-sha" });
+    if (url.endsWith("/git/refs/heads/main") && method === "PATCH") return jsonResponse({ object: { sha: "new-commit-sha" } });
+    if (url.includes("/actions/workflows/android.yml/dispatches") && method === "POST") return jsonResponse({}, 204);
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/rebuild", {
+      method: "POST",
+      body: { repoName: "demo-app", zipBase64: iconZipBase64, iconOnly: true },
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(result.iconOnly, true);
+    const paths = treeBody.tree.map(entry => entry.path);
+    assert.ok(paths.includes("app/src/main/res/mipmap-hdpi/ic_launcher.png"), "the injected icon is committed");
+    assert.ok(paths.includes(".github/workflows/android.yml"));
+    assert.ok(!paths.includes("settings.gradle"), "unchanged files are skipped");
+    assert.ok(!paths.includes("app/build.gradle"), "unchanged files are skipped");
+    assert.equal(result.updatedFiles, 1);
+  });
+});
+
+test("icon-only rebuild fails clearly when the repository has no source.zip", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-icon-only-missing";
+  const token = await issueActivation(env, "GB-ICON-ONLY-MISSING", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-icon-only-missing-token");
+  const iconZip = zipSync({ "settings.gradle": strToU8("rootProject.name = 'demo'\n") });
+  const iconZipBase64 = Buffer.from(iconZip).toString("base64");
+
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || "GET";
+    if (url === "https://api.github.com/repos/actual-user/demo-app" && method === "GET") {
+      return jsonResponse({ name: "demo-app", full_name: "actual-user/demo-app", html_url: "https://github.com/actual-user/demo-app", private: true, default_branch: "main", owner: { login: "actual-user" } });
+    }
+    if (url.includes("/contents/source.zip?ref=main")) return jsonResponse({ message: "Not Found" }, 404);
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/rebuild", {
+      method: "POST",
+      body: { repoName: "demo-app", zipBase64: iconZipBase64, iconOnly: true },
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 409);
+    assert.equal(result.code, "missing_source_zip");
+  });
+});

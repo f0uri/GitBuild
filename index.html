@@ -2586,6 +2586,7 @@
           lastBuildAt: String(item.lastBuildAt || ""),
           lastFailureReason: String(item.lastFailureReason || "").slice(0, 1800),
           runId: item.runId == null ? null : String(item.runId),
+          iconData: typeof item.iconData === "string" && item.iconData.indexOf("data:image/") === 0 && item.iconData.length <= 400000 ? item.iconData : "",
           buildHistory: history
         };
       }).filter(Boolean);
@@ -2633,6 +2634,7 @@
         lastBuildAt: "",
         lastFailureReason: "",
         runId: null,
+        iconData: "",
         buildHistory: []
       };
       savedProjectRecords.unshift(project);
@@ -2641,6 +2643,7 @@
       if(info.repositoryUrl || info.htmlUrl) project.repositoryUrl = String(info.repositoryUrl || info.htmlUrl).slice(0, 500);
       if(info.private != null) project.private = Boolean(info.private);
     }
+    if(info.iconData) project.iconData = String(info.iconData).slice(0, 400000);
     if(!Array.isArray(project.buildHistory)) project.buildHistory = [];
     var id = historyId || newBuildHistoryId();
     var entry = project.buildHistory.find(function(item){ return item.id === id; });
@@ -2686,6 +2689,8 @@
       $("#selectedProjectName").textContent = selectedSavedProject.projectName || selectedSavedProject.repoName;
       $("#selectedProjectRepo").textContent = selectedSavedProject.repositoryUrl || ((githubUser && githubUser.login ? "https://github.com/" + githubUser.login : "") + "/" + selectedSavedProject.repoName);
       $("#btnUploadText").textContent = "إعادة بناء المشروع المحفوظ";
+      userIconData = selectedSavedProject.iconData || null;
+      renderIconSelection();
     }else{
       repoInput.value = "";
       checkedRepoName = "";
@@ -2694,6 +2699,8 @@
       $("#selectedProjectName").textContent = "—";
       $("#selectedProjectRepo").textContent = "—";
       $("#btnUploadText").textContent = "رفع التطبيق وبناؤه";
+      userIconData = null;
+      renderIconSelection();
     }
     clearFile();
     $("#repoZipInput").value = "";
@@ -2716,7 +2723,7 @@
     if(!zipFile) return;
     var project = selectedSavedProject;
     if(!project){ toast("اختر مستودعًا محفوظًا أولًا"); return; }
-    if(setFile(zipFile)) startRealGitHubBuild(project.repoName, project, true, false);
+    if(setFile(zipFile)) startRealGitHubBuild(project.repoName, project, true);
   });
   $("#btnOpenSavedRepoFiles").addEventListener("click", function(){
     if(!selectedSavedProject){ toast("اختر مستودعًا محفوظًا أولًا"); return; }
@@ -3473,22 +3480,53 @@
   }
   function startRealGitHubBuild(repoName, savedProject, includeZip, includeSelectedIcon){
     var selected = file;
-    var selectedIcon = includeSelectedIcon === false ? null : userIconData;
+    var persistedIcon = savedProject && savedProject.iconData ? savedProject.iconData : "";
+    var selectedIcon = includeSelectedIcon === false ? (persistedIcon || null) : (userIconData || persistedIcon || null);
     var useZip = includeZip !== false && !!(selected && selected.source);
     if(!savedProject && !useZip){ toast("اختر ملف ZIP حقيقيًا أولًا"); return; }
     if(!connected || !window.__gbToken){ toast("اربط حساب GitHub وأعد تفعيل التطبيق"); return; }
     if(building || buildPreparationInFlight) return;
     if(!useZip){
-      pendingBuildRequest = {
+      var repositoryRequest = {
         repoName: savedProject.repoName,
         savedProject: savedProject,
         projectZip: null,
         scan: null,
         fileName: "ملفات المشروع الموجودة في المستودع",
         sizeLabel: "بدون رفع ZIP",
-        fromRepository: true
+        fromRepository: true,
+        iconOnly: false,
+        iconData: null
       };
-      submitPreparedBuild();
+      if(!selectedIcon){
+        pendingBuildRequest = repositoryRequest;
+        submitPreparedBuild();
+        return;
+      }
+      buildPreparationInFlight = true;
+      validate();
+      $("#btnUploadText").textContent = "جارٍ تجهيز الأيقونة…";
+      toast("يُنزّل source.zip من المستودع لتطبيق الأيقونة قبل إعادة البناء");
+      prepareIconRebuild(savedProject, selectedIcon).then(function(result){
+        pendingBuildRequest = Object.assign({}, repositoryRequest, {
+          projectZip: result.projectZip,
+          scan: result.scan,
+          fileName: "source.zip من المستودع",
+          sizeLabel: fmtSize(result.projectZip.size),
+          fromRepository: false,
+          iconOnly: true,
+          iconData: selectedIcon
+        });
+        submitPreparedBuild();
+      }).catch(function(error){
+        toast((error && error.message ? error.message : "تعذّر تجهيز الأيقونة") + " — سيُبنى المشروع بأيقونته الحالية");
+        pendingBuildRequest = repositoryRequest;
+        submitPreparedBuild();
+      }).finally(function(){
+        buildPreparationInFlight = false;
+        $("#btnUploadText").textContent = selectedSavedProject ? "إعادة بناء المشروع المحفوظ" : "رفع التطبيق وبناؤه";
+        validate();
+      });
       return;
     }
     buildPreparationInFlight = true;
@@ -3504,7 +3542,9 @@
         scan: result.scan,
         fileName: selected.name,
         sizeLabel: selected.sizeLabel,
-        fromRepository: false
+        fromRepository: false,
+        iconOnly: false,
+        iconData: selectedIcon
       };
       showProjectZipPreflight(pendingBuildRequest, result.scan);
     }).catch(function(error){
@@ -3560,11 +3600,11 @@
     setStep(3, "wait", "سيبدأ GitHub Actions بعد تجهيز المستودع");
     setStep(4, "wait", "سيظهر APK بعد نجاح البناء");
     setRing(null, request.projectZip
-      ? (userIconData ? "تضمين الأيقونة في المشروع…" : "تجهيز ملف ZIP الحقيقي…")
+      ? (request.iconData ? "تضمين الأيقونة في المشروع…" : "تجهيز ملف ZIP الحقيقي…")
       : "إعادة بناء المشروع من ملفات المستودع المحفوظة…");
     showBuildProgressPending(request.projectZip ? "قراءة ZIP ورفعه إلى GitHub…" : "تجهيز إعادة البناء من المستودع…");
     log(request.projectZip
-      ? '<span class="d">$</span> تجهيز <span class="b">' + esc(request.fileName) + '</span>' + (userIconData ? ' مع أيقونة التطبيق المختارة' : '') + '…'
+      ? '<span class="d">$</span> تجهيز <span class="b">' + esc(request.fileName) + '</span>' + (request.iconData ? ' مع أيقونة التطبيق المختارة' : '') + '…'
       : '<span class="d">$</span> إعادة بناء <span class="b">' + esc(repoName) + '</span> من المصدر الموجود في المستودع دون رفع ZIP…');
 
     var zipBase64Promise = request.projectZip ? readFileAsDataUrl(request.projectZip).then(function(dataUrl){
@@ -3582,6 +3622,7 @@
         : (buildPrivate ? "إنشاء مستودع خاص في الحساب…" : "إنشاء مستودع عام في الحساب…"));
       var body = { repoName: repoName };
       if(zipBase64) body.zipBase64 = zipBase64;
+      if(zipBase64 && request.iconOnly) body.iconOnly = true;
       var endpoint = "/github/rebuild";
       if(!isRebuild){
         body.private = buildPrivate;
@@ -3615,6 +3656,7 @@
         historyId: activeBuildContext && activeBuildContext.historyId ? activeBuildContext.historyId : newBuildHistoryId()
       });
       recordBuildOperation(activeBuildContext, data.state || "queued", "", data.run || null, activeBuildContext.historyId);
+      if(request.iconData) persistProjectIcon(activeBuildContext.owner, activeBuildContext.repoName, request.iconData);
       window.__repoName = repository.name || repoName;
       window.__repoUrl = htmlUrl;
       window.__repoPrivate = activeBuildContext.private;
@@ -3739,6 +3781,7 @@
         projectName: saved.projectName || saved.repoName || name,
         repositoryUrl: saved.repositoryUrl || "",
         private: !!saved.private,
+        iconData: saved.iconData || "",
         savedLocally: true
       };
     }
@@ -3752,6 +3795,7 @@
       projectName: listing.repo || name,
       repositoryUrl: listing.htmlUrl || "",
       private: !!listing.private,
+      iconData: "",
       savedLocally: false
     };
   }
@@ -4319,6 +4363,136 @@
       icon.innerHTML = DONE_ICON_DEFAULT;
     }
   }
+  function renderIconSelection(pickedName){
+    var preview = $("#iconPreview");
+    if(!preview) return;
+    var removeBtn = $("#btnRemoveIcon");
+    if(userIconData){
+      preview.style.backgroundImage = "url(" + userIconData + ")";
+      preview.style.backgroundSize = "cover";
+      preview.style.backgroundPosition = "center";
+      preview.innerHTML = "";
+      $("#iconName").textContent = pickedName
+        || (selectedSavedProject ? "أيقونة " + (selectedSavedProject.projectName || selectedSavedProject.repoName) : "أيقونة مخصصة");
+      $("#iconMeta").textContent = selectedSavedProject
+        ? "محفوظة مع المشروع وتُطبَّق في كل إعادة بناء تلقائيًا"
+        : "ستُضمّن الصورة في أيقونة التطبيق المبني";
+      $("#btnPickIcon").textContent = "تغيير الأيقونة";
+      if(removeBtn) removeBtn.classList.add("show");
+    }else{
+      preview.style.backgroundImage = "";
+      preview.innerHTML = ICON_PREVIEW_DEFAULT || "";
+      $("#iconName").textContent = "أيقونة المشروع الحالية";
+      $("#iconMeta").textContent = "اختر صورة مربعة لتكون أيقونة تطبيقك";
+      $("#btnPickIcon").textContent = "تغيير الأيقونة";
+      if(removeBtn) removeBtn.classList.remove("show");
+    }
+    applyDoneIcon();
+  }
+  function shrinkIconDataUrl(dataUrl){
+    return new Promise(function(resolve){
+      if(!dataUrl || typeof dataUrl !== "string"){ resolve(null); return; }
+      try{
+        var image = new Image();
+        image.onerror = function(){ resolve(null); };
+        image.onload = function(){
+          try{
+            var size = 256;
+            var canvas = document.createElement("canvas");
+            canvas.width = size;
+            canvas.height = size;
+            var context = canvas.getContext && canvas.getContext("2d");
+            if(!context){ resolve(null); return; }
+            var width = image.naturalWidth || image.width || size;
+            var height = image.naturalHeight || image.height || size;
+            var side = Math.min(width, height) || size;
+            context.drawImage(image, (width - side) / 2, (height - side) / 2, side, side, 0, 0, size, size);
+            var stored = canvas.toDataURL("image/png");
+            resolve(stored && stored.indexOf("data:image/") === 0 && stored.length <= 400000 ? stored : null);
+          }catch(error){ resolve(null); }
+        };
+        image.src = dataUrl;
+      }catch(error){ resolve(null); }
+    });
+  }
+  function applyStoredProjectIcon(owner, repoName, stored){
+    var name = String(repoName || "").toLowerCase();
+    if(!name) return false;
+    var project = savedProjectRecords.find(function(item){
+      return String(item.repoName || "").toLowerCase() === name
+        && (!owner || String(item.owner || "").toLowerCase() === String(owner).toLowerCase());
+    });
+    if(!project) return false;
+    if(stored){ project.iconData = stored; }
+    else if(project.iconData){ delete project.iconData; }
+    else { return false; }
+    persistSavedProjectRecords();
+    renderSavedProjects();
+    return true;
+  }
+  function iconForStorage(dataUrl){
+    return shrinkIconDataUrl(dataUrl).then(function(stored){
+      if(stored) return stored;
+      return (typeof dataUrl === "string" && dataUrl.length <= 400000) ? dataUrl : null;
+    });
+  }
+  function persistProjectIcon(owner, repoName, dataUrl){
+    if(!dataUrl) return Promise.resolve(false);
+    return iconForStorage(dataUrl).then(function(stored){
+      return stored ? applyStoredProjectIcon(owner, repoName, stored) : false;
+    });
+  }
+  function persistSelectedIcon(){
+    if(!selectedSavedProject || !userIconData) return;
+    var project = selectedSavedProject;
+    var owner = project.owner;
+    var repoName = project.repoName;
+    var dataUrl = userIconData;
+    iconForStorage(dataUrl).then(function(stored){
+      if(!stored) return;
+      if(selectedSavedProject && String(selectedSavedProject.repoName || "").toLowerCase() === String(repoName || "").toLowerCase()){
+        selectedSavedProject.iconData = stored;
+      }
+      applyStoredProjectIcon(owner, repoName, stored);
+    });
+  }
+  function clearPersistedIcon(){
+    if(!selectedSavedProject) return;
+    delete selectedSavedProject.iconData;
+    applyStoredProjectIcon(selectedSavedProject.owner, selectedSavedProject.repoName, null);
+  }
+  function fetchRepoSourceZip(repoName){
+    var headers = {};
+    if(window.__gbToken) headers.Authorization = "Bearer " + window.__gbToken;
+    return fetch(gbApi() + "/github/source?repo=" + encodeURIComponent(repoName), {
+      method: "GET",
+      headers: headers,
+      cache: "no-store"
+    }).then(function(response){
+      if(!response.ok){
+        return response.json().catch(function(){ return {}; }).then(function(data){
+          var error = new Error(data && data.error ? data.error : "تعذّر تنزيل source.zip من المستودع");
+          error.code = data && data.code ? data.code : "";
+          error.status = response.status;
+          throw error;
+        });
+      }
+      return response.blob();
+    });
+  }
+  function prepareIconRebuild(project, iconDataUrl){
+    if(!window.JSZip || !window.GitBuildProjectIcon){
+      return Promise.reject(new Error("مكتبة تجهيز أيقونة Android غير متاحة"));
+    }
+    return fetchRepoSourceZip(project.repoName).then(function(blob){
+      if(!blob || !blob.size) throw new Error("ملف source.zip في المستودع فارغ");
+      return prepareProjectZip(blob, iconDataUrl);
+    }).then(function(projectZip){
+      return inspectProjectZip(projectZip).then(function(scan){
+        return { projectZip: projectZip, scan: scan };
+      });
+    });
+  }
   function openIconPicker(){ $("#iconInput").click(); }
   $("#btnPickIcon").addEventListener("click", openIconPicker);
   $("#iconPreview").addEventListener("click", openIconPicker);
@@ -4343,14 +4517,8 @@
       image.onerror = function(){ toast("تعذّر فتح الصورة؛ اختر صورة PNG أو JPG أو WebP"); };
       image.onload = function(){
         userIconData = dataUrl;
-        var preview = $("#iconPreview");
-        preview.style.backgroundImage = "url(" + userIconData + ")";
-        preview.innerHTML = "";
-        $("#iconName").textContent = selectedImage.name || "أيقونة مخصصة";
-        $("#iconMeta").textContent = "ستُضمّن الصورة في أيقونة التطبيق المبني";
-        $("#btnPickIcon").textContent = "تغيير الأيقونة";
-        $("#btnRemoveIcon").classList.add("show");
-        applyDoneIcon();
+        renderIconSelection(selectedImage.name);
+        persistSelectedIcon();
         toast("تم اختيار أيقونة التطبيق");
       };
       image.src = dataUrl;
@@ -4359,14 +4527,8 @@
   });
   $("#btnRemoveIcon").addEventListener("click", function(){
     userIconData = null;
-    var preview = $("#iconPreview");
-    preview.style.backgroundImage = "";
-    preview.innerHTML = ICON_PREVIEW_DEFAULT;
-    $("#iconName").textContent = "أيقونة المشروع الحالية";
-    $("#iconMeta").textContent = "اختر صورة مربعة لتكون أيقونة تطبيقك";
-    $("#btnPickIcon").textContent = "تغيير الأيقونة";
-    $("#btnRemoveIcon").classList.remove("show");
-    applyDoneIcon();
+    renderIconSelection();
+    clearPersistedIcon();
     toast("ستُستخدم أيقونة المشروع الأصلية");
   });
 

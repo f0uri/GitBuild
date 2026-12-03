@@ -20,6 +20,7 @@
  *   POST /github/autofix      { repoName }
  *   GET  /github/build-status?repo=...
  *   GET  /github/artifact?repo=...&runId=...
+ *   GET  /github/source?repo=...   (source.zip خام لإعادة حقن الأيقونة)
  */
 
 import { strFromU8, unzipSync } from "fflate";
@@ -1710,6 +1711,7 @@ async function rebuildBuild(request, env, auth) {
   const repoName = String(body.repoName || "");
   if (!validRepoName(repoName)) return json({ error: "اسم المستودع غير صالح" }, 400);
   const hasZip = body.zipBase64 != null && String(body.zipBase64) !== "";
+  const iconOnly = body.iconOnly === true;
   let source = null;
   let archiveEntries = null;
   if (hasZip) {
@@ -1744,8 +1746,26 @@ async function rebuildBuild(request, env, auth) {
   let updatedFiles = 0;
   try {
     if (source) {
+      let entries = archiveEntries;
+      if (iconOnly) {
+        const originalBytes = await readSourceZipBytes(accessToken, owner, repoName, branch);
+        if (!originalBytes) {
+          return json({ error: MISSING_SOURCE_ZIP, code: "missing_source_zip" }, 409);
+        }
+        let originalEntries = [];
+        try {
+          originalEntries = extractRepositoryZip(originalBytes);
+        } catch {
+          originalEntries = [];
+        }
+        const previousByPath = new Map(originalEntries.map(entry => [entry.path, entry.bytes]));
+        entries = entries.filter(entry => {
+          const previous = previousByPath.get(entry.path);
+          return !previous || !sameBytes(previous, entry.bytes);
+        });
+      }
       const update = await commitRepositoryZip(
-        accessToken, owner, repoName, branch, archiveEntries);
+        accessToken, owner, repoName, branch, entries);
       updatedFiles = update.updatedFiles;
     } else {
       const workflowSha = await getRepoContentSha(accessToken, owner, repoName, workflowPath, branch);
@@ -1794,6 +1814,7 @@ async function rebuildBuild(request, env, auth) {
   return json({
     rebuilt: true,
     reusedExistingSource: !source,
+    iconOnly,
     repository: {
       name: repository.name || repoName,
       fullName: repository.full_name || `${owner}/${repoName}`,
@@ -1806,6 +1827,70 @@ async function rebuildBuild(request, env, auth) {
     updatedFiles: source ? updatedFiles : 0,
     state: "queued",
   });
+}
+
+const MISSING_SOURCE_ZIP = "لا يوجد source.zip في هذا المستودع. أعد رفع ملف ZIP لتطبيق الأيقونة.";
+
+async function readSourceZipBytes(accessToken, owner, repoName, branch) {
+  try {
+    const result = await githubApi(accessToken,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/source.zip?ref=${encodeURIComponent(branch)}`);
+    const file = result.data;
+    if (!file || file.type !== "file") return null;
+    if (Number(file.size) > MAX_SOURCE_BYTES) return null;
+    if (file.encoding === "base64" && typeof file.content === "string" && file.content) {
+      return decodeStandardBase64(file.content);
+    }
+    if (typeof file.download_url === "string" && file.download_url) {
+      const download = await fetch(file.download_url, {
+        headers: { Accept: "application/octet-stream", "User-Agent": "GitBuild-Cloudflare-Worker" },
+        redirect: "follow",
+      });
+      if (!download.ok) return null;
+      const bytes = new Uint8Array(await download.arrayBuffer());
+      return bytes.byteLength ? bytes : null;
+    }
+    return null;
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+}
+
+function sameBytes(left, right) {
+  if (!left || !right || left.byteLength !== right.byteLength) return false;
+  for (let index = 0; index < left.byteLength; index++) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+async function downloadSourceZip(request, env, auth, url) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  const repoName = url.searchParams.get("repo") || "";
+  if (!validRepoName(repoName)) return json({ error: "اسم المستودع غير صالح" }, 400);
+
+  try {
+    const repository = await getOwnedRepository(accessToken, connection.login, repoName);
+    const branch = repository.default_branch || "main";
+    const bytes = await readSourceZipBytes(accessToken, connection.login, repoName, branch);
+    if (!bytes || !bytes.byteLength) return json({ error: MISSING_SOURCE_ZIP, code: "missing_source_zip" }, 404);
+    if (bytes.byteLength > MAX_SOURCE_BYTES) {
+      return json({ error: `حجم source.zip يتجاوز الحد الحالي (${Math.floor(MAX_SOURCE_BYTES / 1048576)} MiB)` }, 413);
+    }
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        ...CORS,
+        "Content-Type": "application/zip",
+        "Content-Length": String(bytes.byteLength),
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (error) {
+    return githubError(error);
+  }
 }
 
 async function getWorkflowRuns(accessToken, owner, repo) {
@@ -1982,6 +2067,7 @@ export default {
       if (url.pathname === "/github/autofix" && request.method === "POST") return autoFixBuild(request, env, auth);
       if (url.pathname === "/github/build-status" && request.method === "GET") return buildStatus(request, env, auth, url);
       if (url.pathname === "/github/artifact" && request.method === "GET") return downloadArtifact(request, env, auth, url);
+      if (url.pathname === "/github/source" && request.method === "GET") return downloadSourceZip(request, env, auth, url);
     }
     return json({ error: "غير موجود" }, 404);
   },
