@@ -106,6 +106,16 @@
     --glass-brd:rgba(255,255,255,.9);
     --glass-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(255,255,255,.3),0 24px 48px -20px rgba(38,45,58,.25);
     --gold-txt:#9a7414;
+    --btn-bg:linear-gradient(160deg,rgba(255,255,255,.9),rgba(246,242,234,.72));
+    --btn-brd:rgba(201,150,46,.32);
+    --btn-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 8px 18px -12px rgba(38,45,58,.34);
+    --btn-active-bg:linear-gradient(160deg,rgba(245,236,216,.98),rgba(233,221,197,.9));
+    --btn-gold-bg:linear-gradient(160deg,#F2D07E,#D9A83C 55%,#BE8A25);
+    --btn-gold-active-bg:linear-gradient(160deg,#E3B958,#C9962E 55%,#A9781B);
+    --btn-gold-brd:rgba(255,255,255,.55);
+    --btn-gold-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 12px 24px -12px rgba(201,150,46,.75);
+    --btn-gold-soft-bg:linear-gradient(160deg,rgba(233,190,90,.44),rgba(201,150,46,.26));
+    --btn-gold-soft-active-bg:linear-gradient(160deg,rgba(233,190,90,.62),rgba(201,150,46,.42));
     --tab-sel:rgba(255,255,255,.92);
     --bar-bg:linear-gradient(150deg,rgba(255,255,255,.8),rgba(255,255,255,.62));
     --bar-brd:rgba(255,255,255,.95);
@@ -133,6 +143,16 @@
     --glass-brd:rgba(255,255,255,.14);
     --glass-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 18px 36px -18px rgba(0,0,0,.6);
     --gold-txt:#E9BE5A;
+    --btn-bg:linear-gradient(160deg,rgba(255,255,255,.17),rgba(255,255,255,.08));
+    --btn-brd:rgba(255,255,255,.2);
+    --btn-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 10px 20px -16px rgba(0,0,0,.85);
+    --btn-active-bg:linear-gradient(160deg,rgba(233,190,90,.3),rgba(233,190,90,.16));
+    --btn-gold-bg:linear-gradient(160deg,#F4D689,#DCA93D 55%,#B98522);
+    --btn-gold-active-bg:linear-gradient(160deg,#E6C069,#C9962E 55%,#A9781B);
+    --btn-gold-brd:rgba(255,255,255,.32);
+    --btn-gold-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 12px 24px -14px rgba(201,150,46,.55);
+    --btn-gold-soft-bg:linear-gradient(160deg,rgba(233,190,90,.32),rgba(201,150,46,.18));
+    --btn-gold-soft-active-bg:linear-gradient(160deg,rgba(233,190,90,.48),rgba(201,150,46,.3));
     --tab-sel:rgba(255,255,255,.1);
     --bar-bg:linear-gradient(150deg,rgba(30,38,48,.72),rgba(16,21,28,.78));
     --bar-brd:rgba(255,255,255,.13);
@@ -232,21 +252,24 @@
     flex:none;width:36px;height:36px;border-radius:11px;display:grid;place-items:center;color:var(--gold-txt);
     background:rgba(201,150,46,.14);border:1px solid rgba(201,150,46,.3);
   }
+  /* ---------- buttons: كل زر يبدو زرًا حقيقيًا (ذهبي للأساسي، زجاجي للثانوي) ---------- */
   .btn{
-    width:100%;border:0;border-radius:18px;padding:0 20px;min-height:54px;
-    font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px;
-    transition:transform .15s, filter .2s, opacity .2s;color:var(--ink);
+    width:100%;border:1px solid var(--btn-brd);border-radius:16px;padding:0 22px;min-height:52px;
+    font-size:15.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:9px;
+    color:var(--ink);background:var(--btn-bg);box-shadow:var(--btn-shadow);
+    transition:transform .14s ease, background .18s ease, box-shadow .18s ease, filter .14s ease;
   }
-  .btn:active{transform:scale(.975)}
-  .btn-ghost:active{background:rgba(201,150,46,.14)}
-  .iconbtn:active,.filechip .x:active{background:rgba(201,150,46,.16)}
-  .segmented button:active{background:rgba(201,150,46,.12)}
-  .tabbar button:not(.sel):active{background:rgba(201,150,46,.14);color:#9a7414}
-  .proj:active,.setrow:active{background:rgba(201,150,46,.08)}
+  .btn:active{transform:scale(.97);filter:brightness(.96)}
+  .btn-gold{background:var(--btn-gold-bg);color:#241a02;border-color:var(--btn-gold-brd);box-shadow:var(--btn-gold-shadow)}
+  .btn-gold:active{background:var(--btn-gold-active-bg);box-shadow:inset 0 2px 6px rgba(72,52,8,.28)}
+  .btn-ghost{background:var(--btn-bg);border:1px solid var(--btn-brd);color:var(--ink);box-shadow:var(--btn-shadow)}
+  .btn-ghost:active{background:var(--btn-active-bg);box-shadow:inset 0 2px 7px rgba(70,52,10,.2)}
+  .btn[disabled]{opacity:.45;pointer-events:none;filter:grayscale(.3)}
+  .iconbtn:active,.filechip .x:active,.icon-remove:active,.icon-preview:active,.avatar-plus:active{background:rgba(201,150,46,.18);transform:scale(.94)}
+  .segmented button:active{background:rgba(201,150,46,.14)}
+  .tabbar button:not(.sel):active{background:rgba(201,150,46,.16);color:#9a7414}
+  .proj:active,.setrow:active{background:rgba(201,150,46,.12)}
   .dropzone:active{border-color:rgba(201,150,46,.55)}
-  .btn-gold{background:linear-gradient(160deg,#E9BE5A,#C9962E 60%,#B4831F);color:#2e2103;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 14px 28px -10px rgba(201,150,46,.6)}
-  .btn-ghost{background:var(--soft-bg);border:1px solid var(--soft-brd);box-shadow:var(--soft-shadow)}
-  .btn[disabled]{opacity:.45;pointer-events:none}
 
   /* home / upload page */
   .appbar{display:flex;align-items:center;justify-content:space-between;margin:8px 0 16px}
@@ -261,9 +284,10 @@
   .who span{font-size:12.5px;color:var(--gold-txt);display:flex;align-items:center;gap:5px}
   .who span::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--gold-txt)}
   .iconbtn{
-    width:44px;height:44px;border-radius:15px;display:grid;place-items:center;color:var(--ink);
-    background:var(--soft-bg);border:1px solid var(--soft-brd);
+    width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:var(--ink);
+    background:var(--btn-bg);border:1px solid var(--btn-brd);box-shadow:var(--btn-shadow);
     backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);position:relative;padding:0;
+    transition:transform .14s ease, background .18s ease;
   }
   .iconbtn .dot{position:absolute;top:10px;inset-inline-start:10px;width:8px;height:8px;border-radius:50%;background:#f85149;border:1.5px solid var(--edge)}
   .sec-title{font-size:16px;font-weight:600;margin:20px 2px 10px;display:flex;justify-content:space-between;align-items:baseline}
@@ -296,7 +320,7 @@
   }
   .filechip b{display:block;font-size:14px;direction:ltr;text-align:end;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
   .filechip span{font-size:12.5px;color:var(--ink-2)}
-  .filechip .x{margin-inline-start:auto;flex:none;width:36px;height:36px;border-radius:11px;border:1px solid var(--soft-brd);background:var(--soft-bg);color:var(--ink-2);display:grid;place-items:center;padding:0}
+  .filechip .x{margin-inline-start:auto;flex:none;width:38px;height:38px;border-radius:12px;border:1px solid var(--btn-brd);background:var(--btn-bg);color:var(--ink-2);display:grid;place-items:center;padding:0;box-shadow:var(--btn-shadow);transition:transform .14s ease, background .18s ease}
   .field{padding:4px 16px 6px}
   .field .inwrap{display:flex;align-items:center;gap:8px;direction:ltr}
   .field .prefix{color:var(--ink-3);font-size:14px;font-family:"IBM Plex Mono",monospace;white-space:nowrap}
@@ -427,15 +451,16 @@
   .st-ok{color:var(--gold-txt);background:rgba(201,150,46,.13);border:1px solid rgba(201,150,46,.3)}
   .st-run{color:var(--gold-txt);background:rgba(210,153,34,.12);border:1px solid rgba(210,153,34,.3)}
   .st-fail{color:var(--danger);background:rgba(207,63,58,.09);border:1px solid rgba(207,63,58,.24)}
-  .saved-project-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:11px}
+  .saved-project-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
   .saved-project-actions [data-rebuild-project],.saved-project-actions [data-rebuild-from-repo]{grid-column:1/-1}
-  .saved-project-actions .mini-btn{min-width:0;padding-inline:7px}
+  .saved-project-actions .mini-btn{min-width:0;padding-inline:10px;min-height:44px}
+  .saved-project-actions .mini-btn.repo-edit-primary{grid-column:1/-1}
   .repo-browser{margin-top:11px;padding:11px;border:1px solid var(--soft-brd);border-radius:16px;background:var(--soft-bg)}
   .repo-browser[hidden]{display:none!important}
   .repo-browser-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-bottom:9px}
   .repo-browser-tools input{width:100%;min-width:0;height:40px;padding:0 11px;border:1px solid var(--soft-brd);border-radius:11px;background:var(--sheet-bg);color:var(--ink);font-family:inherit;font-size:12px;line-height:1.5;outline:0}
   .repo-browser-tools input::placeholder{color:var(--ink-3)}
-  .repo-browser-tools .mini-btn{min-height:39px;padding-inline:10px;flex:none}
+  .repo-browser-tools .mini-btn{min-height:42px;padding-inline:12px;flex:none}
   .repo-browser-count,.repo-browser-note{font-size:11px;line-height:1.7;color:var(--ink-2)}
   .repo-browser-note{margin:5px 2px}
   .repo-file-list{display:grid;gap:7px;max-height:390px;overflow:auto;scrollbar-width:thin}
@@ -443,7 +468,7 @@
   .repo-file-path{font:500 11.5px/1.55 "IBM Plex Mono",monospace;direction:ltr;text-align:left;overflow-wrap:anywhere;min-width:0}
   .repo-file-meta{font-size:10.5px;color:var(--ink-2);margin-top:2px}
   .repo-file-actions{display:flex;gap:7px}
-  .repo-file-actions .mini-btn{min-height:37px;min-width:0;padding-inline:7px;font-size:12px}
+  .repo-file-actions .mini-btn{min-height:42px;min-width:0;padding-inline:10px;font-size:12px}
   .repo-file-actions .mini-btn[disabled]{opacity:.5}
 
   /* local APK editor */
@@ -453,7 +478,7 @@
   .apk-file-name{font:500 12px/1.6 "IBM Plex Mono",monospace;direction:ltr;text-align:left;overflow-wrap:anywhere;min-width:0}
   .apk-file-meta{font-size:11.5px;color:var(--ink-2);margin-top:2px}
   .apk-file-actions{display:flex;gap:7px}
-  .apk-file-actions .mini-btn{min-height:38px}
+  .apk-file-actions .mini-btn{min-height:42px}
   .apk-search{width:100%;padding:0 14px;background:transparent;border:0;color:var(--ink);font:inherit;outline:0}
   .apk-editor-veil{position:absolute;inset:0;z-index:54;background:rgba(2,4,6,.62);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);display:none}
   .apk-editor-veil.open{display:block}
@@ -463,12 +488,12 @@
   .apk-editor-sheet p{margin:0 0 10px;color:var(--ink-2);font-size:12px;direction:ltr;text-align:left;overflow-wrap:anywhere}
   .apk-editor-text{width:100%;height:min(45vh,360px);min-height:180px;padding:12px;border-radius:14px;border:1px solid var(--soft-brd);background:var(--soft-bg);color:var(--ink);font:12px/1.6 "IBM Plex Mono",monospace;direction:ltr;text-align:left;resize:vertical;white-space:pre;overflow:auto}
   .apk-editor-sheet .row2{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
-  .apk-editor-sheet .row2 .btn{min-height:46px;border-radius:14px;font-size:14px}
+  .apk-editor-sheet .row2 .btn{min-height:48px;border-radius:14px;font-size:14px}
   .repo-editor-sheet{max-height:calc(100% - 24px);overflow:auto}
   .repo-editor-sheet input{font-family:inherit;font-size:13px;line-height:1.5}
 
   /* settings */
-  .setrow{display:flex;align-items:center;gap:12px;padding:20px 16px;width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font:inherit;text-align:start}
+  .setrow{display:flex;align-items:center;gap:12px;padding:20px 16px;width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font:inherit;text-align:start;transition:background .16s ease;border-radius:0}
   .setrow:last-child{border-bottom:0}
   .setrow .sic3{width:38px;height:38px;border-radius:12px;flex:none;display:grid;place-items:center;background:var(--soft-bg);border:1px solid var(--soft-brd);color:var(--ink-2)}
   .setrow b{font-size:14.5px;display:block}
@@ -544,10 +569,12 @@
   .repo-edit-target .target-meta{grid-column:1;grid-row:1;align-self:center}
   .repo-edit-target .target-meta b{font-size:14px}
   .repo-edit-target .target-meta span{margin-top:3px}
-  .repo-edit-target #btnCancelProjectRebuild{grid-column:2;grid-row:1;min-height:36px;padding:0 10px}
+  .repo-edit-target #btnCancelProjectRebuild{grid-column:2;grid-row:1;min-height:44px;padding:0 12px}
   .repo-edit-options{grid-column:1/-1;display:grid;gap:8px}
   .saved-target.repo-edit-target .repo-edit-option{display:flex;align-items:center;gap:11px;width:100%;min-height:68px;padding:11px 13px;border:1px solid var(--soft-brd);border-radius:14px;background:var(--sheet-bg);color:var(--ink);text-align:start;font-size:inherit}
-  .saved-target.repo-edit-target .repo-edit-option.primary{border-color:rgba(201,150,46,.42);background:linear-gradient(130deg,rgba(201,150,46,.14),rgba(201,150,46,.05))}
+  .saved-target.repo-edit-target .repo-edit-option{box-shadow:var(--btn-shadow);transition:transform .14s ease, background .18s ease, border-color .18s ease}
+  .saved-target.repo-edit-target .repo-edit-option:active{transform:scale(.985);border-color:rgba(201,150,46,.55);background:var(--btn-gold-soft-active-bg)}
+  .saved-target.repo-edit-target .repo-edit-option.primary{border-color:rgba(201,150,46,.5);background:linear-gradient(130deg,rgba(233,190,90,.3),rgba(201,150,46,.12))}
   .repo-edit-option .option-icon{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:12px;color:var(--gold-txt);background:rgba(201,150,46,.12)}
   .repo-edit-option .option-copy{min-width:0;display:block}
   .repo-edit-option .option-copy strong{display:block;font-size:13px;line-height:1.45}
@@ -574,7 +601,7 @@
   .preflight-item .pf-mark{flex:none;font-weight:800;color:var(--danger)}
   .preflight-item.notice .pf-mark{color:#18864b}
   .preflight-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:15px}
-  .preflight-actions .btn{min-height:47px;border-radius:14px;font-size:13px;padding:0 10px}
+  .preflight-actions .btn{min-height:48px;border-radius:14px;font-size:13.5px;padding:0 12px}
   .preflight-actions .btn[disabled]{opacity:.4}
   #repoNameTitle[hidden],#visibilityTitle[hidden],#visibilitySeg[hidden],#repoField[hidden]{display:none!important}
 
@@ -617,21 +644,29 @@
   .iconpick b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px;direction:ltr;text-align:end}
   .iconpick .meta{display:block;font-size:11.5px;color:var(--ink-2);margin-top:2px;line-height:1.6}
   .iconpick .mini-btn{flex:none;padding:0 12px;white-space:nowrap}
-  .icon-remove{flex:none;width:34px;height:34px;min-height:34px;border-radius:11px;border:1px solid var(--soft-brd);background:var(--soft-bg);color:var(--ink-2);display:none;place-items:center;padding:0}
+  .icon-remove{flex:none;width:36px;height:36px;min-height:36px;border-radius:12px;border:1px solid var(--btn-brd);background:var(--btn-bg);color:var(--ink-2);display:none;place-items:center;padding:0;box-shadow:var(--btn-shadow);transition:transform .14s ease, background .18s ease}
   .icon-remove.show{display:grid}
 
   /* repository list and sharing */
-  .card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
-  .card-actions .mini-btn{flex:1 1 132px;min-width:0;padding-inline:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .card-actions .mini-btn.repo-edit-primary{flex-basis:100%;border-color:rgba(201,150,46,.52);background:linear-gradient(130deg,rgba(201,150,46,.2),rgba(201,150,46,.08));color:var(--gold-txt)}
+  .card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .card-actions .mini-btn{flex:1 1 132px;min-width:0;padding-inline:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .proj .repo-browser{margin-bottom:2px}
   .mini-btn{
-    flex:1;border:1px solid rgba(201,150,46,.4);background:rgba(201,150,46,.1);color:var(--gold-txt);
-    border-radius:12px;min-height:40px;font-size:13px;font-weight:600;font-family:inherit;
-    display:flex;align-items:center;justify-content:center;gap:7px;padding:0 10px;
+    flex:1;border:1px solid rgba(201,150,46,.5);background:var(--btn-gold-soft-bg);color:var(--gold-txt);
+    border-radius:13px;min-height:42px;font-size:13px;font-weight:700;font-family:inherit;
+    display:flex;align-items:center;justify-content:center;gap:7px;padding:0 12px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.24);
+    transition:transform .14s ease, background .18s ease, box-shadow .18s ease, filter .14s ease;
   }
-  .mini-btn:active{background:rgba(201,150,46,.22)}
-  .mini-btn.neutral{border-color:var(--soft-brd);background:var(--soft-bg);color:var(--ink-2)}
+  .mini-btn:active{transform:scale(.965);background:var(--btn-gold-soft-active-bg);box-shadow:inset 0 2px 6px rgba(72,52,8,.22)}
+  .mini-btn.neutral{border-color:var(--btn-brd);background:var(--btn-bg);color:var(--ink);box-shadow:var(--btn-shadow)}
+  .mini-btn.neutral:active{background:var(--btn-active-bg);box-shadow:inset 0 2px 7px rgba(70,52,10,.18)}
+  .mini-btn[disabled]{opacity:.5;pointer-events:none}
+  .mini-btn.repo-edit-primary,.card-actions .mini-btn.repo-edit-primary,.saved-project-actions .mini-btn.repo-edit-primary{
+    flex-basis:100%;border-color:var(--btn-gold-brd);background:var(--btn-gold-bg);color:#241a02;
+    box-shadow:var(--btn-gold-shadow);min-height:46px;font-size:13.5px;
+  }
+  .mini-btn.repo-edit-primary:active,.card-actions .mini-btn.repo-edit-primary:active{background:var(--btn-gold-active-bg);box-shadow:inset 0 2px 6px rgba(72,52,8,.28)}
   .ver-row{display:flex;align-items:center;gap:11px;padding:12px 2px;border-bottom:1px solid var(--line)}
   .ver-row:last-child{border-bottom:0}
   .ver-row b{font-size:14px;font-family:"IBM Plex Mono",monospace;direction:ltr}
@@ -3191,7 +3226,7 @@
     window.__gbArtifact = null;
     window.__gbActionsUrl = "";
     $("#dlNote").classList.remove("show");
-    $("#installLabel").textContent = "تنزيل APK";
+    $("#installLabel").textContent = apkInstallActionLabel();
     $("#tabBuild").classList.add("live");
     $("#buildRepoName").textContent = repoName;
     $("#buildEmpty").style.display = "none";
@@ -4025,12 +4060,71 @@
     link.click();
     setTimeout(function(){ URL.revokeObjectURL(href); link.remove(); }, 60000);
   }
+  /* ---------- تثبيت APK المبني مباشرة من داخل التطبيق (الطبقة الأصلية) ---------- */
+  function apkInstallBridge(){
+    return window.GitBuildBridge && typeof window.GitBuildBridge.installBuiltApk === "function"
+      ? window.GitBuildBridge : null;
+  }
+  function apkInstallActionLabel(){
+    return apkInstallBridge() ? "تنزيل APK وتثبيته" : "تنزيل APK";
+  }
+  window.__gitBuildApkInstall = function(event){
+    var btn = $("#btnInstall"), label = $("#installLabel");
+    var status = event && event.status ? String(event.status) : "";
+    if(status === "downloading"){
+      if(btn) btn.disabled = true;
+      if(label){
+        var progress = Number(event.progress);
+        label.textContent = Number.isFinite(progress) && progress >= 0
+          ? "جارٍ تنزيل APK… " + Math.round(progress) + "%"
+          : "جارٍ تنزيل APK من GitHub…";
+      }
+      return;
+    }
+    if(status === "extracting"){
+      if(label) label.textContent = "جارٍ تجهيز APK للتثبيت…";
+      return;
+    }
+    if(status === "permission_required"){
+      if(btn) btn.disabled = false;
+      if(label) label.textContent = apkInstallActionLabel();
+      toast("اسمح لـ GitBuild بتثبيت التطبيقات من إعدادات Android ثم اضغط الزر مرة أخرى");
+      return;
+    }
+    if(status === "install_prompt"){
+      if(btn) btn.disabled = false;
+      if(label) label.textContent = "إعادة التثبيت داخل التطبيق";
+      toast("أكمل التثبيت من نافذة Android");
+      return;
+    }
+    if(status === "error"){
+      if(btn) btn.disabled = false;
+      if(label) label.textContent = apkInstallActionLabel();
+      toast(event && event.message ? event.message : "تعذّر تجهيز APK للتثبيت");
+    }
+  };
   function downloadGithubArtifact(repoName, runId){
     if(!gbApi() || !window.__gbToken || !repoName || !runId){
       toast("لا يوجد APK جاهز للتنزيل من GitHub Actions بعد");
       return Promise.resolve(false);
     }
     var btn = $("#btnInstall"), label = $("#installLabel");
+    var nativeBridge = apkInstallBridge();
+    if(nativeBridge){
+      if(btn) btn.disabled = true;
+      if(label) label.textContent = "جارٍ تنزيل APK وتثبيته داخل التطبيق…";
+      try{
+        nativeBridge.installBuiltApk(
+          gbApi() + "/github/artifact?repo=" + encodeURIComponent(repoName) + "&runId=" + encodeURIComponent(runId),
+          window.__gbToken,
+          repoName + ".apk");
+        return Promise.resolve(true);
+      }catch(error){
+        if(btn) btn.disabled = false;
+        if(label) label.textContent = apkInstallActionLabel();
+        toast("تعذّر بدء التثبيت داخل التطبيق؛ سيُحفظ APK في التنزيلات بدلًا من ذلك");
+      }
+    }
     if(btn) btn.disabled = true;
     if(label) label.textContent = "جارٍ تنزيل Artifact من GitHub…";
     var url = gbApi() + "/github/artifact?repo=" + encodeURIComponent(repoName) + "&runId=" + encodeURIComponent(runId);
@@ -4050,7 +4144,7 @@
       toast("تم تنزيل APK الحقيقي من GitHub Actions");
       return true;
     }).catch(function(error){
-      if(label) label.textContent = "تنزيل APK";
+      if(label) label.textContent = apkInstallActionLabel();
       toast(error.message || "فشل تنزيل APK");
       return false;
     }).finally(function(){ if(btn) btn.disabled = false; });
@@ -4058,6 +4152,8 @@
   $("#btnInstall").addEventListener("click", function(){
     downloadGithubArtifact(window.__repoName, window.__gbRunId);
   });
+  // داخل تطبيق أندرويد يبدأ التثبيت من نافذة النظام مباشرة بدل الحفظ في التنزيلات.
+  if(apkInstallBridge() && $("#installLabel")) $("#installLabel").textContent = apkInstallActionLabel();
   $("#btnOpenActions").addEventListener("click", function(){
     if(window.__gbActionsUrl) window.location.href = window.__gbActionsUrl;
     else toast("أنشئ مستودعًا أولًا لفتح سجل Actions");
@@ -4075,7 +4171,7 @@
     var btn = $("#btnInstall");
     btn.classList.add("btn-gold");
     btn.style.background = ""; btn.style.border = ""; btn.style.boxShadow = "";
-    $("#installLabel").textContent = "تنزيل APK";
+    $("#installLabel").textContent = apkInstallActionLabel();
     $("#dlNote").classList.remove("show");
     $("#tabBuild").classList.remove("live");
     clearFile();

@@ -61,7 +61,8 @@ gradle :app:assembleDebug
 
 ## بنية مشروع أندرويد
 
-- `android/app/src/main/java/com/f0uri/gitbuild/MainActivity.java` — WebView + رفع الملفات + حفظ التنزيلات.
+- `android/app/src/main/java/com/f0uri/gitbuild/MainActivity.java` — WebView + رفع الملفات + حفظ التنزيلات + تثبيت APK المبني مباشرة.
+- `android/app/src/main/java/com/f0uri/gitbuild/ApkInstallProvider.java` — مزوّد `content://` يشارك ملف APK المؤقت مع مثبّت النظام (بنفس فكرة FileProvider، بلا تبعيات).
 - `android/app/src/main/assets/index.html` — يُنسخ من جذر المستودع تلقائيًا عند البناء.
 - `android/app/src/main/res/` — الأيقونات والثيم.
 ## الربط الحقيقي بـ GitHub (مطلوب إعداد Cloudflare مرة واحدة)
@@ -76,6 +77,7 @@ gradle :app:assembleDebug
 2. اربط GitHub عبر رمز Device Flow الرسمي.
 3. اختر ZIP حتى **15 MiB** لمشروع Android Gradle حقيقي.
 4. ينشئ التطبيق مستودعًا في حسابك (خاص افتراضيًا ما لم تختر العام)، ويرفع ZIP وworkflow ويشغّل GitHub Actions.
-5. يعرض حالة البناء الفعلية ويتيح تنزيل APK Artifact (الاحتفاظ به 30 يومًا)، ويعرض تلقائيًا المهمة والخطوة وآخر سطور سجل GitHub Actions عند الفشل مع إمكانية نسخها.
+5. يعرض حالة البناء الفعلية ويتيح تنزيل APK Artifact (الاحتفاظ به 30 يومًا). داخل تطبيق أندرويد ينزّل الغلاف الأصلي الـArtifact ويستخرج APK ويفتح نافذة تثبيت النظام مباشرة، دون حفظه في التنزيلات أو تثبيته يدويًا.
+6. يعرض تلقائيًا المهمة والخطوة وآخر سطور سجل GitHub Actions عند الفشل مع إمكانية نسخها.
 
 APK الخاص بتطبيق GitBuild نفسه يُوقَّع بمفتاح Release الثابت أعلاه؛ أما ملفات APK التي يبنيها لمشاريع المستخدمين فتتبع إعدادات workflow الخاص بكل مشروع، وقد تكون Debug ما لم يضبط مالك المشروع توقيعه.

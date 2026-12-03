@@ -5,6 +5,8 @@ import test from "node:test";
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const activity = readFileSync(new URL("../android/app/src/main/java/com/f0uri/gitbuild/MainActivity.java", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../cloudflare/src/index.js", import.meta.url), "utf8");
+const androidManifest = readFileSync(new URL("../android/app/src/main/AndroidManifest.xml", import.meta.url), "utf8");
+const apkProvider = readFileSync(new URL("../android/app/src/main/java/com/f0uri/gitbuild/ApkInstallProvider.java", import.meta.url), "utf8");
 
 function sectionBetween(startMarker, endMarker) {
   const start = html.indexOf(startMarker);
@@ -238,4 +240,53 @@ test("update prompt contains only its title, version, and two action buttons", (
   assert.doesNotMatch(html, /appUpdateNotes|appUpdateProgress|ما الجديد\؟|سيُنزل APK الرسمي/);
   assert.match(html, /var buildLabel = "build " \+ info\.versionCode/);
   assert.match(html, /versionName \? versionName \+ " · " \+ buildLabel : buildLabel/);
+});
+
+test("every button is drawn as a real button with gold primary and glass secondary surfaces", () => {
+  const lightTheme = sectionBetween(".screen{", ".screen.dark{");
+  const darkTheme = sectionBetween(".screen.dark{", ".screen-bg{");
+  for (const theme of [lightTheme, darkTheme]) {
+    for (const token of ["--btn-bg:", "--btn-gold-bg:", "--btn-brd:", "--btn-shadow:", "--btn-active-bg:", "--btn-gold-soft-bg:"]) {
+      assert.ok(theme.includes(token), `theme is missing the button token ${token}`);
+    }
+  }
+  assert.match(html, /\.btn\{[\s\S]*?border:1px solid var\(--btn-brd\)[\s\S]*?border-radius:16px[\s\S]*?padding:0 22px[\s\S]*?min-height:52px/);
+  assert.match(html, /\.btn-gold\{background:var\(--btn-gold-bg\)[\s\S]*?box-shadow:var\(--btn-gold-shadow\)/);
+  assert.match(html, /\.btn-ghost\{background:var\(--btn-bg\)[\s\S]*?border:1px solid var\(--btn-brd\)/);
+  assert.match(html, /\.btn:active\{[^}]*transform:scale\(\.97\)/);
+  assert.match(html, /\.btn-ghost:active\{[^}]*background:var\(--btn-active-bg\)/);
+  assert.match(html, /\.mini-btn\{[\s\S]*?background:var\(--btn-gold-soft-bg\)[\s\S]*?border-radius:13px[\s\S]*?min-height:42px/);
+  assert.match(html, /\.mini-btn\.neutral\{border-color:var\(--btn-brd\);background:var\(--btn-bg\);color:var\(--ink\)/);
+  assert.match(html, /\.mini-btn:active\{[^}]*transform:scale\(\.965\)/);
+  assert.match(html, /\.mini-btn\.repo-edit-primary,[\s\S]*?background:var\(--btn-gold-bg\);color:#241a02/);
+  assert.match(html, /\.iconbtn\{[\s\S]*?border:1px solid var\(--btn-brd\)/);
+  assert.match(html, /\.saved-target\.repo-edit-target \.repo-edit-option:active\{/);
+  assert.match(html, /\.setrow\{[^}]*transition:background \.16s ease/);
+});
+
+test("a finished build installs its APK through the native installer without visiting Downloads", () => {
+  assert.match(activity, /public void installBuiltApk\(final String url, final String token, final String fileName\)/);
+  assert.match(activity, /private void startNativeApkInstall\(String rawUrl, String rawToken, String rawName\)/);
+  assert.match(activity, /ApkInstallProvider\.uriFor\(MainActivity\.this, apk\)/);
+  assert.match(activity, /new Intent\(Intent\.ACTION_VIEW\)/);
+  assert.match(activity, /setDataAndType\(apkUri, ApkInstallProvider\.APK_MIME_TYPE\)/);
+  assert.match(activity, /addFlags\(Intent\.FLAG_GRANT_READ_URI_PERMISSION\)/);
+  assert.match(activity, /Settings\.ACTION_MANAGE_UNKNOWN_APP_SOURCES/);
+  assert.match(activity, /canRequestPackageInstalls\(\)/);
+  assert.match(activity, /private File extractApkFromArchive\(File archive, File dir, String fileName\)/);
+  assert.match(activity, /window\.__gitBuildApkInstall/);
+
+  assert.match(androidManifest, /<uses-permission android:name="android\.permission\.REQUEST_INSTALL_PACKAGES" \/>/);
+  assert.match(androidManifest, /<provider[\s\S]*?android:name="\.ApkInstallProvider"[\s\S]*?android:authorities="\$\{applicationId\}\.apkprovider"[\s\S]*?android:exported="false"[\s\S]*?android:grantUriPermissions="true"/);
+
+  assert.match(apkProvider, /public class ApkInstallProvider extends ContentProvider/);
+  assert.match(apkProvider, /public static Uri uriFor\(Context context, File file\)/);
+  assert.match(apkProvider, /APK_MIME_TYPE = "application\/vnd\.android\.package-archive"/);
+  assert.match(apkProvider, /openFile\(Uri uri, String mode\)/);
+  assert.match(apkProvider, /APK path escapes the install directory/);
+
+  assert.match(html, /function apkInstallBridge\(\)[\s\S]*?typeof window\.GitBuildBridge\.installBuiltApk === "function"/);
+  assert.match(html, /window\.__gitBuildApkInstall = function\(event\)/);
+  assert.match(html, /nativeBridge\.installBuiltApk\([\s\S]*?"\/github\/artifact\?repo="/);
+  assert.match(html, /label\.textContent = "جارٍ تنزيل APK وتثبيته داخل التطبيق…"/);
 });

@@ -42,6 +42,7 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -49,6 +50,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
  * غلاف أندرويد رقيق حول واجهة GitBuild: يحمّل index.html من assets كما هو،
@@ -65,6 +68,8 @@ public class MainActivity extends Activity {
     private static final String GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code";
     private static final String GITHUB_ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
     private static final long MAX_NATIVE_SAVE_BYTES = 600L * 1024L * 1024L;
+    private static final long MAX_INSTALL_ARCHIVE_BYTES = 350L * 1024L * 1024L;
+    private static final long MAX_INSTALL_APK_BYTES = 300L * 1024L * 1024L;
 
     private WebView web;
     private boolean activityResumed;
@@ -85,6 +90,9 @@ public class MainActivity extends Activity {
     private long activeUpdateDownloadId = -1L;
     private int activeUpdateVersionCode = 0;
     private Uri pendingInstallUri;
+    private boolean pendingInstallIsApk;
+    private final ExecutorService apkInstallExecutor = Executors.newSingleThreadExecutor();
+    private volatile boolean apkInstallRunning;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -218,6 +226,15 @@ public class MainActivity extends Activity {
             @android.webkit.JavascriptInterface
             public void downloadAndInstallUpdate(final String url, final int versionCode) {
                 runOnUiThread(() -> enqueueUpdateDownload(url, versionCode));
+            }
+
+            /**
+             * ينزّل حزمة Artifact من GitBuild Worker ثم يستخرج APK ويفتح نافذة تثبيت النظام
+             * مباشرة، دون حاجة المستخدم إلى مجلد التنزيلات.
+             */
+            @android.webkit.JavascriptInterface
+            public void installBuiltApk(final String url, final String token, final String fileName) {
+                runOnUiThread(() -> startNativeApkInstall(url, token, fileName));
             }
 
             @android.webkit.JavascriptInterface
@@ -920,6 +937,7 @@ public class MainActivity extends Activity {
 
     private void requestInstallPermissionOrLaunch(Uri apkUri) {
         pendingInstallUri = apkUri;
+        pendingInstallIsApk = false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && !getPackageManager().canRequestPackageInstalls()) {
             notifyUpdateStatus("permission_required");
@@ -933,6 +951,201 @@ public class MainActivity extends Activity {
             return;
         }
         launchPackageInstaller(apkUri);
+    }
+
+    private void startNativeApkInstall(String rawUrl, String rawToken, String rawName) {
+        final String url = rawUrl == null ? "" : rawUrl.trim();
+        final String token = rawToken == null ? "" : rawToken.trim();
+        final String name = rawName == null ? "" : rawName.trim();
+        if (!url.startsWith("https://")) {
+            notifyApkInstall("error", "رابط تنزيل APK غير صالح", -1);
+            return;
+        }
+        if (apkInstallRunning) {
+            notifyApkInstall("error", "هناك تنزيل APK جارٍ بالفعل — انتظر اكتماله", -1);
+            return;
+        }
+        apkInstallRunning = true;
+        notifyApkInstall("downloading", "", 0);
+        apkInstallExecutor.execute(() -> {
+            try {
+                File apk = downloadArtifactApk(url, token, name);
+                runOnUiThread(() -> {
+                    Uri apkUri = ApkInstallProvider.uriFor(MainActivity.this, apk);
+                    requestApkInstallPermissionOrLaunch(apkUri);
+                });
+            } catch (Exception error) {
+                String message = error == null || error.getMessage() == null
+                        ? "" : error.getMessage().trim();
+                if (message.isEmpty()) message = "تعذّر تجهيز APK للتثبيت";
+                notifyApkInstall("error", message, -1);
+            } finally {
+                apkInstallRunning = false;
+            }
+        });
+    }
+
+    private File downloadArtifactApk(String url, String token, String fileName) throws IOException {
+        File dir = ApkInstallProvider.directory(this);
+        clearInstallDirectory(dir);
+        File archive = new File(dir, "artifact-" + System.currentTimeMillis() + ".zip");
+        HttpURLConnection connection = null;
+        try {
+            URL current = new URL(url);
+            for (int redirect = 0; redirect < 4; redirect++) {
+                connection = (HttpURLConnection) current.openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(20000);
+                connection.setReadTimeout(60000);
+                connection.setRequestProperty("Accept", "application/octet-stream, application/zip, */*");
+                connection.setRequestProperty("Cache-Control", "no-store");
+                if (!token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
+                int code = connection.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = connection.getHeaderField("Location");
+                    connection.disconnect();
+                    connection = null;
+                    if (location == null || location.trim().isEmpty()) {
+                        throw new IOException("تعذّر تتبّع رابط تنزيل APK من GitHub");
+                    }
+                    current = new URL(current, location.trim());
+                    continue;
+                }
+                if (code != 200) {
+                    throw new IOException("تعذّر تنزيل APK من GitHub (رمز " + code + ")");
+                }
+                break;
+            }
+            if (connection == null) throw new IOException("تعذّر الوصول إلى رابط تنزيل APK");
+
+            long total = connection.getContentLength();
+            long written = 0;
+            int lastPercent = -1;
+            try (InputStream in = connection.getInputStream();
+                 FileOutputStream out = new FileOutputStream(archive)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    written += read;
+                    if (written > MAX_INSTALL_ARCHIVE_BYTES) {
+                        throw new IOException("حزمة APK أكبر من الحد المسموح للتثبيت");
+                    }
+                    out.write(buffer, 0, read);
+                    if (total > 0) {
+                        int percent = (int) Math.min(100L, written * 100L / total);
+                        if (percent != lastPercent) {
+                            lastPercent = percent;
+                            notifyApkInstall("downloading", "", percent);
+                        }
+                    }
+                }
+            }
+            if (written <= 0) throw new IOException("حزمة APK التي أرجعها GitHub فارغة");
+            return extractApkFromArchive(archive, dir, fileName);
+        } finally {
+            if (connection != null) connection.disconnect();
+            //noinspection ResultOfMethodCallIgnored
+            if (archive.exists()) archive.delete();
+        }
+    }
+
+    private File extractApkFromArchive(File archive, File dir, String fileName) throws IOException {
+        notifyApkInstall("extracting", "", -1);
+        try (ZipFile zip = new ZipFile(archive)) {
+            ZipEntry apkEntry = null;
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry.isDirectory()) continue;
+                String name = entry.getName() == null ? "" : entry.getName();
+                if (!name.toLowerCase(Locale.ROOT).endsWith(".apk")) continue;
+                apkEntry = entry;
+                break;
+            }
+            if (apkEntry == null) {
+                throw new IOException("حزمة GitHub Actions لا تحتوي ملف APK");
+            }
+
+            String safeName = sanitizeDownloadName(
+                    fileName == null || fileName.trim().isEmpty() ? "gitbuild.apk" : fileName.trim());
+            if (!safeName.toLowerCase(Locale.ROOT).endsWith(".apk")) safeName = safeName + ".apk";
+            File output = new File(dir, safeName);
+
+            long written = 0;
+            try (InputStream in = zip.getInputStream(apkEntry);
+                 FileOutputStream out = new FileOutputStream(output)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    written += read;
+                    if (written > MAX_INSTALL_APK_BYTES) {
+                        throw new IOException("ملف APK أكبر من الحد المسموح للتثبيت");
+                    }
+                    out.write(buffer, 0, read);
+                }
+            }
+            if (written <= 0) throw new IOException("ملف APK داخل الحزمة فارغ");
+            return output;
+        }
+    }
+
+    private void clearInstallDirectory(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
+    }
+
+    private void notifyApkInstall(String status, String message, int progress) {
+        JSONObject event = new JSONObject();
+        try {
+            event.put("status", status);
+            if (message != null && !message.isEmpty()) event.put("message", message);
+            if (progress >= 0) event.put("progress", progress);
+        } catch (Exception ignored) {
+            // القيم محلية ولا يمكن أن تفشل.
+        }
+        final String jsonString = JSONObject.quote(event.toString());
+        runOnUiThread(() -> {
+            if (web == null) return;
+            web.evaluateJavascript(
+                    "if(window.__gitBuildApkInstall){window.__gitBuildApkInstall(JSON.parse("
+                            + jsonString + "));}", null);
+        });
+    }
+
+    private void requestApkInstallPermissionOrLaunch(Uri apkUri) {
+        pendingInstallUri = apkUri;
+        pendingInstallIsApk = true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getPackageManager().canRequestPackageInstalls()) {
+            notifyApkInstall("permission_required", "", -1);
+            try {
+                Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivityForResult(settingsIntent, REQ_INSTALL_PERMISSION);
+            } catch (ActivityNotFoundException ignored) {
+                notifyApkInstall("error",
+                        "اسمح لـ GitBuild بتثبيت التطبيقات من إعدادات Android ثم أعد المحاولة", -1);
+            }
+            return;
+        }
+        launchApkInstaller(apkUri);
+    }
+
+    private void launchApkInstaller(Uri apkUri) {
+        try {
+            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            installIntent.setDataAndType(apkUri, ApkInstallProvider.APK_MIME_TYPE);
+            installIntent.setClipData(ClipData.newRawUri("GitBuild APK", apkUri));
+            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(installIntent);
+            notifyApkInstall("install_prompt", "", -1);
+        } catch (ActivityNotFoundException ignored) {
+            notifyApkInstall("error", "تعذّر فتح أداة تثبيت Android", -1);
+        }
     }
 
     private void launchPackageInstaller(Uri apkUri) {
@@ -1134,10 +1347,13 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_INSTALL_PERMISSION) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                    && getPackageManager().canRequestPackageInstalls()
-                    && pendingInstallUri != null) {
-                launchPackageInstaller(pendingInstallUri);
+            boolean allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                    || getPackageManager().canRequestPackageInstalls();
+            if (allowed && pendingInstallUri != null) {
+                if (pendingInstallIsApk) launchApkInstaller(pendingInstallUri);
+                else launchPackageInstaller(pendingInstallUri);
+            } else if (pendingInstallIsApk) {
+                notifyApkInstall("permission_required", "", -1);
             } else {
                 notifyUpdateStatus("permission_required");
             }
@@ -1194,6 +1410,7 @@ public class MainActivity extends Activity {
         }
         updateExecutor.shutdownNow();
         githubExecutor.shutdownNow();
+        apkInstallExecutor.shutdownNow();
         mainHandler.removeCallbacksAndMessages(null);
         if (web != null) {
             web.destroy();

@@ -17,6 +17,13 @@
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
 
+        <!-- يشارك ملف APK المؤقت مع مثبّت النظام (content://) بدل file://. -->
+        <provider
+            android:name=".ApkInstallProvider"
+            android:authorities="${applicationId}.apkprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
