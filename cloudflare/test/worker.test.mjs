@@ -679,7 +679,7 @@ test("returns real workflow status, steps, and artifact metadata", async () => {
       return jsonResponse({ artifacts: [{ id: 444, name: "GitBuild-apk", size_in_bytes: 1024, expired: false, expires_at: "2026-12-30T00:00:00Z" }] });
     }
     if (url.includes("/actions/runs/987/jobs?")) {
-      return jsonResponse({ jobs: [{ steps: [{ name: "Checkout uploaded project", status: "completed", conclusion: "success" }, { name: "Extract and build uploaded Android project", status: "completed", conclusion: "success" }] }] });
+      return jsonResponse({ jobs: [{ id: 654, name: "Build Android APK", status: "completed", conclusion: "success", steps: [{ name: "Checkout uploaded project", status: "completed", conclusion: "success" }, { name: "Extract and build uploaded Android project", status: "completed", conclusion: "success" }] }] });
     }
     throw new Error(`Unexpected ${url}`);
   }, async () => {
@@ -688,7 +688,11 @@ test("returns real workflow status, steps, and artifact metadata", async () => {
     assert.equal(response.status, 200);
     assert.equal(result.state, "success");
     assert.equal(result.run.id, 987);
-    assert.equal(result.jobs.length, 2);
+    assert.equal(result.jobs.length, 1);
+    assert.equal(result.jobs[0].name, "Build Android APK");
+    assert.equal(result.jobs[0].steps.length, 2);
+    assert.equal(result.steps.length, 2);
+    assert.equal(result.steps[0].jobName, "Build Android APK");
     assert.equal(result.artifact.id, 444);
   });
 });
@@ -769,7 +773,7 @@ test("returns the failed job, step, and final lines from that GitHub Actions log
     const result = await response.json();
     assert.equal(response.status, 200);
     assert.equal(result.state, "failure");
-    assert.equal(result.jobs[1].jobName, "Build Android APK");
+    assert.equal(result.steps[1].jobName, "Build Android APK");
     assert.deepEqual(result.failureDetails, {
       jobName: "Build Android APK",
       stepName: failedStepName,
@@ -1007,4 +1011,47 @@ test("the Android workflow retries with installed Gradle, cleans CRLF, and finds
   assert.ok(workflow.includes("*/build/outputs/apk/*/*.apk"));
   assert.ok(workflow.includes("أعد رفع ملف ZIP"));
   assert.ok(!workflow.includes("\r"));
+});
+
+test("build status exposes per-job steps with names, statuses, and conclusions for progress tracking", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-status-steps";
+  const token = await issueActivation(env, "GB-STATUS-STEPS", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-status-steps-token");
+  await withFetch(async input => {
+    const url = String(input);
+    if (url.includes("/actions/workflows/android.yml/runs?")) {
+      return jsonResponse({ workflow_runs: [{ id: 321, run_number: 9, status: "in_progress", conclusion: null, created_at: "2026-12-02T10:00:00Z", updated_at: "2026-12-02T10:01:00Z", html_url: "https://github.com/actual-user/demo-app/actions/runs/321" }] });
+    }
+    if (url.includes("/actions/runs/321/jobs?")) {
+      return jsonResponse({ jobs: [{
+        id: 900,
+        name: "Build Android APK",
+        status: "in_progress",
+        conclusion: null,
+        steps: [
+          { number: 1, name: "Checkout uploaded project", status: "completed", conclusion: "success" },
+          { number: 2, name: "Set up Java 17", status: "completed", conclusion: "success" },
+          { number: 3, name: "Set up Android SDK", status: "completed", conclusion: "success" },
+          { number: 4, name: "Set up Gradle", status: "in_progress", conclusion: null },
+          { number: 5, name: "Build Android project from repository or ZIP", status: "queued", conclusion: null },
+        ],
+      }] });
+    }
+    throw new Error(`Unexpected ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/build-status?repo=demo-app"), env);
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.state, "in_progress");
+    assert.equal(result.jobs.length, 1);
+    const job = result.jobs[0];
+    assert.equal(job.name, "Build Android APK");
+    assert.equal(job.steps.length, 5);
+    assert.equal(job.steps.filter(step => step.status === "completed").length, 3);
+    assert.equal(job.steps[3].status, "in_progress");
+    assert.equal(job.steps[4].name, "Build Android project from repository or ZIP");
+    assert.equal(result.steps.length, 5);
+    assert.equal(result.steps[0].jobName, "Build Android APK");
+  });
 });

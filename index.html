@@ -539,6 +539,20 @@
   .fixcard .fx-head{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14.5px;color:var(--gold-txt)}
   .fixcard p{margin:8px 0 0;font-size:13px;line-height:1.9;color:var(--ink-2)}
   .fixcard p b{color:var(--ink);font-family:"IBM Plex Mono",monospace;direction:ltr;display:inline-block}
+  .buildprog{margin-top:14px;padding:14px 16px 13px}
+  .buildprog[hidden]{display:none}
+  .buildprog-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;font-weight:700;color:var(--ink-2)}
+  .buildprog-head b{font:700 15px/1 "IBM Plex Mono",monospace;color:var(--gold-txt);direction:ltr}
+  .buildprog-track{position:relative;height:11px;margin-top:9px;border-radius:99px;background:var(--track);overflow:hidden;border:1px solid rgba(201,150,46,.28)}
+  .buildprog-track i{position:relative;display:block;height:100%;width:0%;border-radius:99px;background:linear-gradient(270deg,#F2D07E,#D9A83C,#BE8A25);box-shadow:0 0 14px rgba(217,168,60,.55);transition:width .45s cubic-bezier(.22,1,.36,1)}
+  .buildprog.running .buildprog-track i::after{content:"";position:absolute;inset:0;border-radius:99px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);animation:progShimmer 1.5s linear infinite}
+  @keyframes progShimmer{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+  .buildprog-step{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-top:10px;font-size:14.5px;line-height:1.7}
+  .buildprog-step .k{font-size:11.5px;font-weight:600;color:var(--ink-2)}
+  .buildprog-step b{font-weight:700;color:var(--gold-txt);overflow-wrap:anywhere}
+  .buildprog-meta{margin-top:4px;font-size:11.5px;color:var(--ink-2)}
+  .buildprog.done .buildprog-track i{background:linear-gradient(270deg,#F2D07E,#C9962E)}
+  .buildprog.failed .buildprog-track i{background:linear-gradient(270deg,#F2D07E,#C9962E);box-shadow:none;opacity:.75}
   .autofix-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
   .autofix-actions .btn{min-height:48px;padding:0 20px;border-radius:15px;gap:8px}
   .autofix-hint{font-size:12px;line-height:1.7;color:var(--ink-2)}
@@ -1065,6 +1079,21 @@
                 <b id="ringTitle">جارٍ تجهيز البناء…</b>
                 <p><span class="eta" id="etaLabel">بانتظار GitHub Actions</span></p>
               </div>
+            </div>
+
+            <div class="glass-soft buildprog" id="buildProgress" hidden>
+              <div class="buildprog-head">
+                <span>تقدّم البناء</span>
+                <b id="buildProgressPct">0%</b>
+              </div>
+              <div class="buildprog-track" id="buildProgressTrack" role="progressbar" aria-label="نسبة تقدّم البناء" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <i id="buildProgressFill"></i>
+              </div>
+              <div class="buildprog-step">
+                <span class="k" id="buildProgressTag">الخطوة الجارية</span>
+                <b id="buildProgressStep">بانتظار بدء GitHub Actions…</b>
+              </div>
+              <div class="buildprog-meta" id="buildProgressMeta">بانتظار بيانات الخطوات من GitHub…</div>
             </div>
 
             <div class="glass-soft verify-card" id="verifyCard">
@@ -2828,6 +2857,7 @@
     $("#fixTitle").textContent = "الإصلاح التلقائي";
     $("#fixSpin").style.display = "";
     resetAutoFixCard();
+    resetBuildProgress();
     setRing(null, "جارٍ تجهيز ملف ZIP للرفع…");
     var vc = $("#verifyCard");
     if(vc){
@@ -3135,6 +3165,7 @@
       var applied = data.applied || (data.fixes || []).length;
       resetBuild();
       resetAutoFixCard();
+      showBuildProgressPending("إعادة البناء بعد الإصلاح التلقائي…");
       $("#fixCard").classList.add("show");
       $("#fixTitle").textContent = "طُبّقت الإصلاحات — يُعاد البناء";
       $("#fixSpin").style.display = "";
@@ -3172,6 +3203,7 @@
     $("#fixCard").classList.add("show");
     $("#fixTitle").textContent = "تعذّر إكمال البناء";
     $("#fixSpin").style.display = "none";
+    markBuildProgressFailed();
     resetAutoFixCard();
     renderFailureDetails(failureDetails);
     if(/لم نجد ملفات مشروع|No Android project files/.test(String(message || ""))){
@@ -3193,7 +3225,26 @@
   function updateActualJobList(jobs){
     var list = $("#jobsList");
     list.innerHTML = "";
-    (jobs || []).slice(0, 12).forEach(function(job){
+    var entries = [];
+    (jobs || []).forEach(function(job){
+      if(!job) return;
+      var jobSteps = Array.isArray(job.steps) ? job.steps : null;
+      if(jobSteps && jobSteps.length){
+        jobSteps.forEach(function(step){
+          if(!step) return;
+          entries.push({
+            name: step.name,
+            status: step.status,
+            conclusion: step.conclusion,
+            jobName: job.name || "",
+            jobConclusion: job.conclusion
+          });
+        });
+      } else if(job.name){
+        entries.push(job);
+      }
+    });
+    entries.slice(0, 12).forEach(function(job){
       var li = document.createElement("li");
       var st = document.createElement("span"); st.className = "st";
       var name = document.createTextNode(job.name || "خطوة GitHub Actions");
@@ -3205,13 +3256,144 @@
       else { li.className = ""; }
       li.appendChild(st); li.appendChild(name); li.appendChild(time); list.appendChild(li);
     });
-    if(!jobs || !jobs.length){
+    if(!entries.length){
       var li = document.createElement("li");
       li.className = "run";
       li.innerHTML = '<span class="st"></span>بانتظار تفاصيل خطوات GitHub Actions<span class="tm"></span>';
       li.querySelector(".st").innerHTML = SPIN;
       list.appendChild(li);
     }
+  }
+  var BUILD_STEP_LABELS = [
+    [/(checkout|extract|unzip)/i, "فك الضغط وتجهيز ملفات المشروع"],
+    [/(set up java|jdk|temurin)/i, "تجهيز JDK"],
+    [/android sdk/i, "تجهيز Android SDK"],
+    [/(set up gradle|\bgradle\b)/i, "تجهيز Gradle"],
+    [/(build android|assemble|apk build)/i, "بناء APK"],
+    [/(apk artifact|upload artifact|save apk)/i, "حفظ ملف APK"],
+    [/^post /i, "خطوات ما بعد البناء"],
+    [/complete job/i, "إنهاء المهمة"]
+  ];
+  function buildStepLabel(name){
+    var text = String(name || "").trim();
+    if(!text) return "خطوة GitHub Actions";
+    for(var i = 0; i < BUILD_STEP_LABELS.length; i++){
+      if(BUILD_STEP_LABELS[i][0].test(text)) return BUILD_STEP_LABELS[i][1];
+    }
+    return text;
+  }
+  function buildStatusSteps(data){
+    var list = [];
+    var jobs = data && Array.isArray(data.jobs) ? data.jobs : [];
+    jobs.forEach(function(job){
+      if(!job) return;
+      var jobSteps = Array.isArray(job.steps) ? job.steps : null;
+      if(jobSteps && jobSteps.length){
+        jobSteps.forEach(function(step){
+          if(!step) return;
+          list.push({ name: step.name, status: step.status, conclusion: step.conclusion, jobName: job.name || "" });
+        });
+      } else if(job.name){
+        list.push({ name: job.name, status: job.status, conclusion: job.conclusion, jobName: job.name });
+      }
+    });
+    if(!list.length && data && Array.isArray(data.steps)){
+      data.steps.forEach(function(step){
+        if(!step) return;
+        list.push({ name: step.name, status: step.status, conclusion: step.conclusion, jobName: step.jobName || "" });
+      });
+    }
+    return list;
+  }
+  function resetBuildProgress(){
+    var box = $("#buildProgress");
+    if(!box) return;
+    box.hidden = true;
+    box.classList.remove("running", "done", "failed");
+    $("#buildProgressFill").style.width = "0%";
+    $("#buildProgressPct").textContent = "0%";
+    var track = $("#buildProgressTrack");
+    if(track) track.setAttribute("aria-valuenow", "0");
+    $("#buildProgressTag").textContent = "الخطوة الجارية";
+    $("#buildProgressStep").textContent = "بانتظار بدء GitHub Actions…";
+    $("#buildProgressMeta").textContent = "بانتظار بيانات الخطوات من GitHub…";
+  }
+  function showBuildProgressPending(label){
+    var box = $("#buildProgress");
+    if(!box) return;
+    box.hidden = false;
+    box.classList.add("running");
+    box.classList.remove("done", "failed");
+    $("#buildProgressFill").style.width = "3%";
+    $("#buildProgressPct").textContent = "3%";
+    var track = $("#buildProgressTrack");
+    if(track) track.setAttribute("aria-valuenow", "3");
+    $("#buildProgressTag").textContent = "الخطوة الجارية";
+    $("#buildProgressStep").textContent = label || "تجهيز البناء…";
+    $("#buildProgressMeta").textContent = "بانتظار بيانات الخطوات من GitHub…";
+  }
+  function markBuildProgressFailed(){
+    var box = $("#buildProgress");
+    if(!box || box.hidden) return;
+    box.classList.remove("running", "done");
+    box.classList.add("failed");
+    $("#buildProgressTag").textContent = "توقّف البناء";
+    $("#buildProgressStep").textContent = "راجع تفاصيل الفشل بالأسفل";
+  }
+  function updateBuildProgress(data, state){
+    var box = $("#buildProgress");
+    if(!box) return null;
+    var steps = buildStatusSteps(data);
+    var total = steps.length;
+    var completed = steps.filter(function(step){ return step.status === "completed" || !!step.conclusion; }).length;
+    var currentStep = null;
+    steps.forEach(function(step){
+      if(!currentStep && step.status === "in_progress") currentStep = step;
+    });
+    if(!currentStep){
+      steps.forEach(function(step){
+        if(!currentStep && step.status !== "completed" && !step.conclusion) currentStep = step;
+      });
+    }
+    var finished = state === "success" || state === "failure" || state === "cancelled" || state === "timed_out" || state === "action_required";
+    var percent = total ? Math.round((completed / total) * 100) : 0;
+    if(state === "success"){
+      percent = 100;
+      completed = total;
+    } else if(!finished){
+      if(!total) percent = state === "in_progress" ? 10 : Math.max(percent, 4);
+      else if(state === "in_progress") percent = Math.max(percent, 6);
+      else percent = Math.max(percent, 3);
+    }
+    box.hidden = false;
+    box.classList.toggle("running", !finished);
+    box.classList.toggle("done", state === "success");
+    box.classList.toggle("failed", finished && state !== "success");
+    $("#buildProgressFill").style.width = percent + "%";
+    $("#buildProgressPct").textContent = percent + "%";
+    var track = $("#buildProgressTrack");
+    if(track) track.setAttribute("aria-valuenow", String(percent));
+    if(state === "success"){
+      $("#buildProgressTag").textContent = "اكتمل البناء";
+      $("#buildProgressStep").textContent = "تم إنتاج ملف APK ورفعه كـ Artifact";
+    } else if(finished){
+      $("#buildProgressTag").textContent = "توقّف البناء";
+      $("#buildProgressStep").textContent = currentStep
+        ? "توقّف في: " + buildStepLabel(currentStep.name)
+        : "راجع تفاصيل الفشل بالأسفل";
+    } else if(currentStep){
+      $("#buildProgressTag").textContent = "الخطوة الجارية";
+      $("#buildProgressStep").textContent = buildStepLabel(currentStep.name);
+    } else {
+      $("#buildProgressTag").textContent = "الخطة";
+      $("#buildProgressStep").textContent = total
+        ? buildStepLabel(steps[0].name)
+        : "بانتظار بدء GitHub Actions…";
+    }
+    $("#buildProgressMeta").textContent = total
+      ? completed + " من " + total + " خطوة مكتملة"
+      : (state === "in_progress" ? "GitHub Actions ينفّذ البناء الآن…" : "بانتظار بيانات الخطوات من GitHub…");
+    return percent;
   }
   function updateActualRunCard(state, run){
     var row = $("#verifyRow"), icon = $("#verifyIcon"), text = $("#verifyText"), pill = $("#verifyPill");
@@ -3248,14 +3430,15 @@
       if(data.actionsUrl) window.__gbActionsUrl = data.actionsUrl;
       if(run && run.id) window.__gbRunId = run.id;
       if(data.jobs) updateActualJobList(data.jobs);
+      var progressPct = updateBuildProgress(data, state);
       if(state === "queued" || state === "requested" || state === "waiting" || state === "pending"){
         setStep(3, "active", "في انتظار GitHub Actions…");
         $("#buildStateChip").textContent = "في الانتظار";
-        setRing(null, "البناء في قائمة انتظار GitHub Actions…");
+        setRing(progressPct, "البناء في قائمة انتظار GitHub Actions…");
       } else if(state === "in_progress"){
         setStep(3, "active", "GitHub Actions يبني المشروع فعليًا…");
         $("#buildStateChip").textContent = "يُبنى الآن";
-        setRing(null, "جارٍ البناء على خوادم GitHub…");
+        setRing(progressPct, "جارٍ البناء على خوادم GitHub…");
       } else if(state === "success"){
         if(!data.artifact){
           setTimeout(function(){ pollActualBuild(repoName, startedAt); }, 5000);
@@ -3281,7 +3464,7 @@
         return;
       } else {
         setStep(3, "active", "حالة البناء: " + state);
-        setRing(null, "يتم تحديث الحالة من GitHub…");
+        setRing(progressPct, "يتم تحديث الحالة من GitHub…");
       }
       setTimeout(function(){ pollActualBuild(repoName, startedAt); }, 5000);
     }).catch(function(){
@@ -3379,6 +3562,7 @@
     setRing(null, request.projectZip
       ? (userIconData ? "تضمين الأيقونة في المشروع…" : "تجهيز ملف ZIP الحقيقي…")
       : "إعادة بناء المشروع من ملفات المستودع المحفوظة…");
+    showBuildProgressPending(request.projectZip ? "قراءة ZIP ورفعه إلى GitHub…" : "تجهيز إعادة البناء من المستودع…");
     log(request.projectZip
       ? '<span class="d">$</span> تجهيز <span class="b">' + esc(request.fileName) + '</span>' + (userIconData ? ' مع أيقونة التطبيق المختارة' : '') + '…'
       : '<span class="d">$</span> إعادة بناء <span class="b">' + esc(repoName) + '</span> من المصدر الموجود في المستودع دون رفع ZIP…');

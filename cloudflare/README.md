@@ -24,7 +24,7 @@
 | `GET /github/repos` | قائمة مستودعات الحساب المفوّض |
 | `GET /github/repos/check?name=...` | التحقق من توفر الاسم عبر GitHub |
 | `POST /github/build` | إنشاء مستودع، رفع ZIP وworkflow، ثم تشغيل Actions |
-| `GET /github/build-status?repo=...` | حالة التنفيذ وخطواته والـ Artifact، واسم المهمة والخطوة وآخر سطور السجل عند الفشل |
+| `GET /github/build-status?repo=...` | حالة التنفيذ وخطواته (`jobs[].steps[]` مع `name`/`status`/`conclusion`، وقائمة `steps` مسطّحة للتوافق) والـ Artifact، واسم المهمة والخطوة وآخر سطور السجل عند الفشل |
 | `GET /github/artifact?repo=...&runId=...` | تنزيل حزمة Artifact من GitHub عبر Worker |
 
 ## متطلبات قبل النشر

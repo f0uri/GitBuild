@@ -324,3 +324,51 @@ test("the worker exposes the auto-fix endpoint that applies every applicable rep
   assert.ok(worker.includes("commitRepoTextFiles("));
   assert.match(worker, /لم نجد ملفات مشروع أندرويد في هذا المستودع\. أعد رفع ملف ZIP ليبدأ البناء من جديد\./);
 });
+
+test("the build screen shows a gold progress bar with the running step and real percentage", () => {
+  const progress = sectionBetween('<div class="glass-soft buildprog" id="buildProgress" hidden>', '<div class="glass-soft verify-card" id="verifyCard">');
+  assert.match(progress, /<b id="buildProgressPct">0%<\/b>/);
+  assert.match(progress, /id="buildProgressTrack" role="progressbar"[^>]*aria-valuemin="0"[^>]*aria-valuemax="100"[^>]*aria-valuenow="0"/);
+  assert.match(progress, /<i id="buildProgressFill"><\/i>/);
+  assert.match(progress, /<span class="k" id="buildProgressTag">الخطوة الجارية<\/span>/);
+  assert.match(progress, /<b id="buildProgressStep">بانتظار بدء GitHub Actions…<\/b>/);
+  assert.match(progress, /<div class="buildprog-meta" id="buildProgressMeta">/);
+  assert.ok(html.includes(".buildprog-track i{position:relative;display:block;height:100%;width:0%;border-radius:99px;background:linear-gradient(270deg,#F2D07E,#D9A83C,#BE8A25)"));
+  assert.ok(html.includes(".buildprog.running .buildprog-track i::after"));
+  assert.ok(html.includes(".buildprog.done .buildprog-track i"));
+  assert.ok(html.includes(".buildprog.failed .buildprog-track i"));
+});
+
+test("the progress bar is fed by GitHub job steps on every status poll", () => {
+  assert.match(html, /function buildStatusSteps\(data\)\{/);
+  assert.ok(html.includes("var jobSteps = Array.isArray(job.steps) ? job.steps : null;"));
+  assert.match(html, /function updateBuildProgress\(data, state\)\{/);
+  assert.ok(html.includes('Math.round((completed / total) * 100)'));
+  assert.ok(html.includes('return step.status === "completed" || !!step.conclusion'));
+  assert.ok(html.includes('step.status === "in_progress"'));
+  assert.ok(html.includes('$("#buildProgressFill").style.width = percent + "%";'));
+  assert.ok(html.includes('track.setAttribute("aria-valuenow", String(percent));'));
+  assert.ok(html.includes("var progressPct = updateBuildProgress(data, state);"), "progress must refresh with every status poll");
+  assert.ok(html.includes("setRing(progressPct,"), "the ring must follow the same percentage");
+  assert.ok(html.includes("resetBuildProgress();"), "a new build resets the bar");
+  assert.ok(html.includes("markBuildProgressFailed();"), "a stopped build marks the bar as failed");
+  assert.ok(html.includes("showBuildProgressPending("), "the bar appears as soon as a build starts");
+});
+
+test("the running GitHub step is labelled in Arabic under the bar", () => {
+  const labels = [
+    ["(checkout|extract|unzip)", "فك الضغط وتجهيز ملفات المشروع"],
+    ["(set up java|jdk|temurin)", "تجهيز JDK"],
+    ["android sdk", "تجهيز Android SDK"],
+    ["(set up gradle|\\bgradle\\b)", "تجهيز Gradle"],
+    ["(build android|assemble|apk build)", "بناء APK"],
+    ["(apk artifact|upload artifact|save apk)", "حفظ ملف APK"],
+  ];
+  for (const [pattern, label] of labels) {
+    assert.ok(html.includes(pattern), `missing step pattern ${pattern}`);
+    assert.ok(html.includes(label), `missing Arabic step label ${label}`);
+  }
+  assert.match(html, /function buildStepLabel\(name\)\{/);
+  assert.ok(html.includes('return text;'), "unknown steps keep their GitHub name");
+  assert.ok(html.includes('$("#buildProgressStep").textContent = buildStepLabel(currentStep.name);'));
+});

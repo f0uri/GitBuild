@@ -1849,23 +1849,35 @@ async function buildStatus(request, env, auth, url) {
 
     let jobRecords = null;
     let jobs = [];
+    let steps = [];
     if (run.id) {
       try {
         const jobResult = await githubApi(accessToken,
           `/repos/${encodeURIComponent(connection.login)}/${encodeURIComponent(repoName)}/actions/runs/${run.id}/jobs?per_page=50`);
         jobRecords = jobResult.data && Array.isArray(jobResult.data.jobs) ? jobResult.data.jobs : [];
-        jobs = jobRecords.flatMap(job =>
-          (job.steps || []).map(step => ({
+        jobs = jobRecords.map(job => ({
+          id: job.id,
+          name: job.name,
+          status: job.status,
+          conclusion: job.conclusion,
+          startedAt: job.started_at,
+          completedAt: job.completed_at,
+          htmlUrl: job.html_url,
+          steps: (job.steps || []).map(step => ({
+            number: step.number,
             name: step.name,
             status: step.status,
             conclusion: step.conclusion,
             startedAt: step.started_at,
             completedAt: step.completed_at,
-            jobName: job.name,
-            jobStatus: job.status,
-            jobConclusion: job.conclusion,
-          }))
-        );
+          })),
+        }));
+        steps = jobs.flatMap(job => job.steps.map(step => ({
+          ...step,
+          jobName: job.name,
+          jobStatus: job.status,
+          jobConclusion: job.conclusion,
+        })));
       } catch { /* workflow status can still be shown without per-step details */ }
     }
 
@@ -1888,6 +1900,7 @@ async function buildStatus(request, env, auth, url) {
         htmlUrl: run.html_url,
       },
       jobs,
+      steps,
       artifact,
       failureDetails,
       actionsUrl: run.html_url,
