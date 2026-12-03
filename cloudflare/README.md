@@ -16,6 +16,7 @@
 | --- | --- |
 | `GET /health` | فحص Worker وبيان إعداد OAuth |
 | `POST /activate` | تفعيل جهاز وإرجاع JWT قصير الصلاحية |
+| `POST /verify` | التحقق من الجلسة؛ يعيد رمزًا مجدّدًا في `token` عند تجاوز الجلسة ساعة من عمرها |
 | `POST /verify` | التحقق من JWT والتفعيل في KV |
 | `POST /github/device/start` | بدء GitHub Device Flow وإرجاع رمز المستخدم المؤقت |
 | `POST /github/device/poll` | استطلاع موافقة المستخدم؛ لا يُرسل GitHub token إلى التطبيق |

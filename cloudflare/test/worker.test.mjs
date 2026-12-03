@@ -1227,3 +1227,84 @@ test("icon-only rebuild fails clearly when the repository has no source.zip", as
     assert.equal(result.code, "missing_source_zip");
   });
 });
+
+function b64urlJson(value) {
+  return Buffer.from(JSON.stringify(value), "utf8").toString("base64url");
+}
+
+function signTestJwt(payload, secret) {
+  const input = `${b64urlJson({ alg: "HS256", typ: "JWT" })}.${b64urlJson(payload)}`;
+  return `${input}.${crypto.createHmac("sha256", secret).update(input).digest("base64url")}`;
+}
+
+function decodeTestJwt(token) {
+  return JSON.parse(Buffer.from(String(token).split(".")[1], "base64url").toString("utf8"));
+}
+
+test("activation issues a 30-day session and every reuse renews it silently", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-long-session";
+  const token = await issueActivation(env, "GB-LONG-SESSION", deviceId);
+  const payload = decodeTestJwt(token);
+  const ttl = payload.exp - payload.iat;
+  assert.equal(ttl, 30 * 24 * 60 * 60, "the session token must live 30 days");
+
+  const oldPayload = {
+    sub: payload.sub,
+    role: payload.role,
+    cid: payload.cid,
+    iat: Math.floor(Date.now() / 1000) - 7200,
+    exp: Math.floor(Date.now() / 1000) + ttl - 7200,
+  };
+  const oldToken = signTestJwt(oldPayload, env.JWT_SECRET);
+
+  await withFetch(async () => jsonResponse({ connected: false }), async () => {
+    const response = await worker.fetch(authorized(oldToken, "/github/status"), env);
+    assert.equal(response.status, 200);
+    const renewed = response.headers.get("X-GitBuild-Token");
+    assert.ok(renewed, "an older session must come back with a renewed token");
+    const renewedPayload = decodeTestJwt(renewed);
+    const now = Math.floor(Date.now() / 1000);
+    assert.equal(renewedPayload.exp - renewedPayload.iat, ttl);
+    assert.ok(renewedPayload.exp - now > ttl - 120, "the renewed token must be valid for the full 30 days");
+    assert.equal(renewedPayload.sub, payload.sub);
+    assert.ok(response.headers.get("Access-Control-Expose-Headers").includes("X-GitBuild-Token"));
+
+    const again = await worker.fetch(authorized(renewed, "/github/status"), env);
+    assert.equal(again.status, 200);
+    assert.equal(again.headers.get("X-GitBuild-Token"), null, "a fresh token must not churn on every call");
+  });
+});
+
+test("an invalid session is reported with a session code so the app only then asks for the activation code", async () => {
+  const env = makeEnv();
+  await withFetch(async () => jsonResponse({ connected: false }), async () => {
+    const response = await worker.fetch(authorized("not-a-real-token", "/github/status"), env);
+    const result = await response.json();
+    assert.equal(response.status, 401);
+    assert.equal(result.code, "session_invalid");
+  });
+});
+
+test("a GitHub permission failure keeps its own code so the app never logs the device out for it", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-github-401";
+  const token = await issueActivation(env, "GB-GITHUB-401", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-github-401-token");
+  await withFetch(async input => {
+    const url = String(input);
+    if (url === "https://api.github.com/repos/actual-user/demo-app") {
+      return jsonResponse({ message: "Bad credentials" }, 401);
+    }
+    throw new Error(`Unexpected ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/rebuild", {
+      method: "POST",
+      body: { repoName: "demo-app" },
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 401);
+    assert.equal(result.code, "github_unauthorized");
+    assert.match(result.error, /GitHub/);
+  });
+});

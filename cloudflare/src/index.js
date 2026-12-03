@@ -29,6 +29,8 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 const GH_API = "https://api.github.com";
 const MAX_SOURCE_BYTES = 15 * 1024 * 1024;
+const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+const SESSION_REFRESH_AFTER_SECONDS = 60 * 60;
 const MAX_REPO_TEXT_FILE_BYTES = 1024 * 1024;
 const MAX_REPO_UPLOAD_BYTES = 15 * 1024 * 1024;
 const MAX_REPO_FILE_LIST = 3000;
@@ -46,7 +48,7 @@ const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type,Authorization",
-  "Access-Control-Expose-Headers": "Content-Disposition,Content-Length",
+  "Access-Control-Expose-Headers": "Content-Disposition,Content-Length,X-GitBuild-Token,X-GitBuild-Token-Expires",
   "Vary": "Origin",
 };
 
@@ -332,7 +334,7 @@ async function authenticate(request, env) {
   const authorization = request.headers.get("Authorization") || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
   const payload = await verifyJwt(token, env.JWT_SECRET);
-  if (!payload) return { error: "انتهت جلسة التفعيل — أعد إدخال كود التفعيل", status: 401 };
+  if (!payload) return { error: "انتهت جلسة التفعيل — أعد إدخال كود التفعيل", status: 401, code: "session_invalid" };
 
   const [record, binding] = await Promise.all([
     env.KV.get(`code:${payload.cid}`, "json"),
@@ -341,15 +343,45 @@ async function authenticate(request, env) {
   if (!record || record.disabled || record.role !== payload.role
       || !binding || binding.deviceId !== payload.sub || binding.role !== payload.role
       || binding.blocked === true || binding.disabled === true) {
-    return { error: "تم إلغاء هذا التفعيل", status: 401 };
+    return { error: "تم إلغاء هذا التفعيل", status: 401, code: "session_invalid" };
   }
   if (payload.role === "user") {
     const activeUserCodeId = await env.KV.get("user-code:active");
     if (activeUserCodeId && activeUserCodeId !== payload.cid) {
-      return { error: "تم إلغاء هذا التفعيل", status: 401 };
+      return { error: "تم إلغاء هذا التفعيل", status: 401, code: "session_invalid" };
     }
   }
-  return { deviceId: payload.sub, codeId: payload.cid, role: payload.role };
+  const now = Math.floor(Date.now() / 1000);
+  const usedFor = now - Number(payload.iat || now);
+  let renewedToken = null;
+  if (!(usedFor < SESSION_REFRESH_AFTER_SECONDS)) {
+    renewedToken = await signJwt({
+      sub: payload.sub,
+      role: payload.role,
+      cid: payload.cid,
+      iat: now,
+      exp: now + SESSION_TTL_SECONDS,
+    }, env.JWT_SECRET);
+  }
+  return {
+    deviceId: payload.sub,
+    codeId: payload.cid,
+    role: payload.role,
+    renewedToken,
+    expiresAt: renewedToken ? now + SESSION_TTL_SECONDS : payload.exp,
+  };
+}
+
+function withSessionRefresh(auth, response) {
+  if (!auth || !auth.renewedToken || !response) return response;
+  const headers = new Headers(response.headers);
+  headers.set("X-GitBuild-Token", auth.renewedToken);
+  headers.set("X-GitBuild-Token-Expires", String(auth.expiresAt || ""));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 async function activate(request, env) {
@@ -398,7 +430,7 @@ async function activate(request, env) {
   }
 
   const now = Math.floor(Date.now() / 1000);
-  const expiresIn = 3600;
+  const expiresIn = SESSION_TTL_SECONDS;
   const token = await signJwt({
     sub: deviceId,
     role: record.role,
@@ -418,10 +450,18 @@ async function activate(request, env) {
 
 async function verifyActivation(request, env) {
   const auth = await authenticate(request, env);
-  if (auth.error) return json({ valid: false, error: auth.error }, auth.status || 500);
+  if (auth.error) return json({ valid: false, error: auth.error, code: auth.code || "session_invalid" }, auth.status || 500);
   const token = (request.headers.get("Authorization") || "").slice(7);
   const payload = await verifyJwt(token, env.JWT_SECRET);
-  return json({ valid: true, role: payload.role, deviceId: payload.sub, exp: payload.exp });
+  const body = {
+    valid: true,
+    role: payload.role,
+    deviceId: payload.sub,
+    exp: auth.expiresAt || payload.exp,
+    expiresIn: SESSION_TTL_SECONDS,
+  };
+  if (auth.renewedToken) body.token = auth.renewedToken;
+  return json(body);
 }
 
 async function listKvKeys(env, prefix) {
@@ -733,7 +773,7 @@ async function getWorkflowFailureDetails(accessToken, owner, repo, jobs, jobsUna
 }
 
 function githubError(error) {
-  if (error.status === 401) return json({ error: "انتهى إذن GitHub — افصل الحساب ثم اربطه من جديد" }, 401);
+  if (error.status === 401) return json({ error: "انتهى إذن GitHub — افصل الحساب ثم اربطه من جديد", code: "github_unauthorized" }, 401);
   if (error.status === 403) {
     return json({ error: "رفض GitHub العملية. تأكد من أذونات repo وworkflow ومن تفعيل GitHub Actions للحساب" }, 403);
   }
@@ -2043,31 +2083,38 @@ export default {
 
     if (url.pathname === "/owner/devices" || url.pathname === "/owner/user-code" || url.pathname.startsWith("/owner/devices/")) {
       const auth = await authenticate(request, env);
-      if (auth.error) return json({ error: auth.error }, auth.status || 500);
-      if (url.pathname === "/owner/devices" && request.method === "GET") return listOwnerDevices(request, env, auth);
-      if (url.pathname === "/owner/user-code" && request.method === "POST") return changeUserCode(request, env, auth);
-      const deviceMatch = url.pathname.match(/^\/owner\/devices\/([A-Za-z0-9_-]{30,64})$/);
-      if (deviceMatch && request.method === "POST") return toggleOwnerDevice(request, env, auth, deviceMatch[1]);
-      return json({ error: "غير موجود" }, 404);
+      if (auth.error) return json({ error: auth.error, code: auth.code || "session_invalid" }, auth.status || 500);
+      let response;
+      if (url.pathname === "/owner/devices" && request.method === "GET") response = await listOwnerDevices(request, env, auth);
+      else if (url.pathname === "/owner/user-code" && request.method === "POST") response = await changeUserCode(request, env, auth);
+      else {
+        const deviceMatch = url.pathname.match(/^\/owner\/devices\/([A-Za-z0-9_-]{30,64})$/);
+        if (deviceMatch && request.method === "POST") response = await toggleOwnerDevice(request, env, auth, deviceMatch[1]);
+        else response = json({ error: "غير موجود" }, 404);
+      }
+      return withSessionRefresh(auth, response);
     }
 
     if (url.pathname.startsWith("/github/")) {
       const auth = await authenticate(request, env);
-      if (auth.error) return json({ error: auth.error }, auth.status || 500);
-      if (url.pathname === "/github/connect" && request.method === "POST") return connectGithub(request, env, auth);
-      if (url.pathname === "/github/status" && request.method === "GET") return githubStatus(request, env, auth);
-      if (url.pathname === "/github/disconnect" && request.method === "POST") return disconnectGithub(request, env, auth);
-      if (url.pathname === "/github/repos" && request.method === "GET") return listRepos(request, env, auth);
-      if (url.pathname === "/github/repos/check" && request.method === "GET") return checkRepoName(request, env, auth, url);
-      if (url.pathname === "/github/files" && request.method === "GET") return listRepoFiles(request, env, auth, url);
-      if (url.pathname === "/github/file" && request.method === "GET") return readRepoFile(request, env, auth, url);
-      if (url.pathname === "/github/file" && request.method === "POST") return saveRepoFile(request, env, auth);
-      if (url.pathname === "/github/build" && request.method === "POST") return startBuild(request, env, auth);
-      if (url.pathname === "/github/rebuild" && request.method === "POST") return rebuildBuild(request, env, auth);
-      if (url.pathname === "/github/autofix" && request.method === "POST") return autoFixBuild(request, env, auth);
-      if (url.pathname === "/github/build-status" && request.method === "GET") return buildStatus(request, env, auth, url);
-      if (url.pathname === "/github/artifact" && request.method === "GET") return downloadArtifact(request, env, auth, url);
-      if (url.pathname === "/github/source" && request.method === "GET") return downloadSourceZip(request, env, auth, url);
+      if (auth.error) return json({ error: auth.error, code: auth.code || "session_invalid" }, auth.status || 500);
+      let response;
+      if (url.pathname === "/github/connect" && request.method === "POST") response = await connectGithub(request, env, auth);
+      else if (url.pathname === "/github/status" && request.method === "GET") response = await githubStatus(request, env, auth);
+      else if (url.pathname === "/github/disconnect" && request.method === "POST") response = await disconnectGithub(request, env, auth);
+      else if (url.pathname === "/github/repos" && request.method === "GET") response = await listRepos(request, env, auth);
+      else if (url.pathname === "/github/repos/check" && request.method === "GET") response = await checkRepoName(request, env, auth, url);
+      else if (url.pathname === "/github/files" && request.method === "GET") response = await listRepoFiles(request, env, auth, url);
+      else if (url.pathname === "/github/file" && request.method === "GET") response = await readRepoFile(request, env, auth, url);
+      else if (url.pathname === "/github/file" && request.method === "POST") response = await saveRepoFile(request, env, auth);
+      else if (url.pathname === "/github/build" && request.method === "POST") response = await startBuild(request, env, auth);
+      else if (url.pathname === "/github/rebuild" && request.method === "POST") response = await rebuildBuild(request, env, auth);
+      else if (url.pathname === "/github/autofix" && request.method === "POST") response = await autoFixBuild(request, env, auth);
+      else if (url.pathname === "/github/build-status" && request.method === "GET") response = await buildStatus(request, env, auth, url);
+      else if (url.pathname === "/github/artifact" && request.method === "GET") response = await downloadArtifact(request, env, auth, url);
+      else if (url.pathname === "/github/source" && request.method === "GET") response = await downloadSourceZip(request, env, auth, url);
+      else response = json({ error: "غير موجود" }, 404);
+      return withSessionRefresh(auth, response);
     }
     return json({ error: "غير موجود" }, 404);
   },

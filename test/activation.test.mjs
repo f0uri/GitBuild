@@ -79,14 +79,16 @@ test("a successful owner activation opens the app without waiting for GitHub", a
     "#codeField": { classList: { remove() {}, add() {} } },
     "#tabbar": { style: {} },
   };
+  const storage = {};
   const context = vm.createContext({
     window: {
       GITBUILD_API: apiMatch[1],
       GitBuildBridge: { getDeviceName: () => "Google Pixel 8" },
     },
     localStorage: {
-      getItem: () => "fixture-device-id",
-      setItem: () => {},
+      getItem: key => (key === "gb_device_id" ? "fixture-device-id" : storage[key] || null),
+      setItem: (key, value) => { storage[key] = value; },
+      removeItem: key => { delete storage[key]; },
     },
     navigator: { userAgent: "Mozilla/5.0 (Linux; Android 15)" },
     fetch: () => Promise.resolve({
@@ -96,6 +98,8 @@ test("a successful owner activation opens the app without waiting for GitHub", a
         ok: true,
         role: "owner",
         device_id: "dev-fixture-device-id",
+        token: "tok-fixture-session",
+        expiresIn: 2592000,
       }),
     }),
     $: (selector) => {
@@ -128,7 +132,11 @@ test("a successful owner activation opens the app without waiting for GitHub", a
   assert.equal(context.activated, true);
   assert.equal(elements["#tabbar"].style.display, "grid");
   assert.deepEqual(pages, ["page-home"]);
-  assert.equal(context.window.__gbToken, null);
+  assert.equal(context.window.__gbToken, "tok-fixture-session");
+  const stored = JSON.parse(storage.gb_session_v1);
+  assert.equal(stored.token, "tok-fixture-session", "the session token must be saved for the next launch");
+  assert.equal(stored.role, "owner");
+  assert.ok(stored.exp > Math.floor(Date.now() / 1000) + 29 * 24 * 3600, "the saved session must keep its 30-day expiry");
 });
 
 test("the activation lock contains no device identifier or device details", () => {

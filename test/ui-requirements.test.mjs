@@ -419,3 +419,42 @@ test("the selected icon is stored with the saved project and reused automaticall
   assert.ok(html.includes("if(request.iconData) persistProjectIcon(activeBuildContext.owner, activeBuildContext.repoName, request.iconData);"));
   assert.ok(html.includes("canvas.toDataURL(\"image/png\")"), "stored icons are downscaled for localStorage");
 });
+
+test("the activation session is saved once and restored silently on every launch", () => {
+  assert.ok(html.includes('var GB_SESSION_KEY = "gb_session_v1";'));
+  for (const fn of ["readStoredSession", "persistSession", "clearStoredSession", "setSessionToken", "sessionTokenIsInvalid", "handleSessionRevoked", "bootStoredSession"]) {
+    assert.match(html, new RegExp(`function ${fn}\\(`), `missing ${fn}`);
+  }
+  assert.ok(html.includes('localStorage.setItem(GB_SESSION_KEY, JSON.stringify({'));
+  assert.ok(html.includes("setSessionToken(res.data.token, res.data.role, sessionExpFromResponse(res.data));"),
+    "activation must persist the session token");
+  assert.ok(html.includes("setSessionToken(res.data.token || window.__gbToken, res.data.role || sessionRole, sessionExpFromResponse(res.data));"),
+    "the owner gate must persist the renewed token too");
+  assert.ok(html.includes('if(!stored || !gbApi()) return;'));
+  assert.ok(html.includes('gbServerGet("/github/status").then(function(res){'), "the saved session is validated silently");
+  assert.ok(html.includes('if(res.ok){'), "a valid session opens the app directly");
+  assert.ok(html.includes("if(data.connected) loadGitHubRepos(false);"), "the GitHub connection is restored without reconnecting");
+  assert.ok(html.includes('if((res.status === 401 || res.status === 403) && sessionTokenIsInvalid(res.data)){'),
+    "activation is only requested for a genuinely invalid session");
+  assert.ok(html.includes("enterAppWithStoredSession("), "offline launches keep the stored session");
+  assert.ok(html.includes("bootStoredSession();"), "the restore must run at startup");
+  assert.ok(html.includes('page.classList.add("session-restoring")'));
+  assert.match(html, /<div class="glass session-boot" id="sessionBoot" aria-live="polite">/);
+  assert.ok(html.includes("#page-activate.session-restoring .lock-hero"));
+});
+
+test("session renewal and revocation are wired to the worker contract", () => {
+  assert.ok(html.includes('renewed = r.headers.get("X-GitBuild-Token") || "";'));
+  assert.ok(html.includes('renewedExp = Number(r.headers.get("X-GitBuild-Token-Expires") || 0) || 0;'));
+  assert.ok(html.includes('if(renewed) setSessionToken(renewed, data.role, renewedExp || sessionExpFromResponse(data));'));
+  assert.ok(html.includes('if(code === "session_invalid") return true;'));
+  assert.ok(html.includes('if(code === "github_unauthorized") return false;'));
+  assert.ok(html.includes('if(r.status === 401 && sessionTokenIsInvalid(data)) handleSessionRevoked(data);'));
+  assert.ok(worker.includes("const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;"));
+  assert.ok(worker.includes("const expiresIn = SESSION_TTL_SECONDS;"));
+  assert.ok(worker.includes("function withSessionRefresh(auth, response) {"));
+  assert.ok(worker.includes('headers.set("X-GitBuild-Token", auth.renewedToken);'));
+  assert.ok(worker.includes("code: \"session_invalid\""));
+  assert.ok(worker.includes("code: \"github_unauthorized\""));
+  assert.ok(worker.includes("X-GitBuild-Token,X-GitBuild-Token-Expires"));
+});

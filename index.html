@@ -763,6 +763,17 @@
   .toast.show{opacity:1;transform:translate(-50%,0)}
   .toast svg{color:var(--gold-txt);flex:none}
 
+  #page-activate.session-restoring .lock-hero,
+  #page-activate.session-restoring .connect-head,
+  #page-activate.session-restoring #codeField,
+  #page-activate.session-restoring #btnActivate,
+  #page-activate.session-restoring #connErr,
+  #page-activate.session-restoring .activate-note{display:none!important}
+  .session-boot{display:none;margin-top:8px}
+  #page-activate.session-restoring .session-boot{display:grid;justify-items:center;gap:13px;padding:44px 20px;text-align:center}
+  .session-boot .spin{width:34px;height:34px;border-width:3px}
+  .session-boot b{font-size:15.5px;color:var(--ink)}
+  .session-boot span.sub{font-size:12.5px;line-height:1.9;color:var(--ink-2);max-width:250px}
   /* activation lock */
   .lock-hero{
     width:92px;height:92px;margin:34px auto 18px;border-radius:28px;display:grid;place-items:center;color:#2e2103;
@@ -893,6 +904,12 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/></svg>
                 <span id="activateErrText">الكود غير صحيح — تأكد منه وحاول مرة أخرى</span>
               </div>
+            </div>
+
+            <div class="glass session-boot" id="sessionBoot" aria-live="polite">
+              <span class="spin"></span>
+              <b>جارٍ استعادة جلستك…</b>
+              <span class="sub">يتحقق GitBuild من جلسة التفعيل المحفوظة — كود التفعيل يُطلب مرة واحدة فقط.</span>
             </div>
 
             <button class="btn btn-gold" id="btnActivate" type="button" style="margin-top:14px">
@@ -1683,7 +1700,7 @@
     if(sessionRole !== "owner"){ ownerGateFail(); return; }
     gbActivationRequest(inp ? inp.value : "").then(function(res){
       if(res.ok && res.data.role === "owner"){
-        window.__gbToken = res.data.token || window.__gbToken || null;
+        setSessionToken(res.data.token || window.__gbToken, res.data.role || sessionRole, sessionExpFromResponse(res.data));
         closeOwnerGate();
         showPage("page-owner");
         loadOwnerDevices();
@@ -1752,14 +1769,84 @@
       });
     });
   }
+  var GB_SESSION_KEY = "gb_session_v1";
+  var bootInFlight = false;
+  function readStoredSession(){
+    try{
+      var raw = localStorage.getItem(GB_SESSION_KEY);
+      if(!raw) return null;
+      var data = JSON.parse(raw);
+      if(!data || typeof data.token !== "string" || !data.token) return null;
+      return {
+        token: data.token,
+        role: data.role === "owner" ? "owner" : "user",
+        exp: Number(data.exp) || 0
+      };
+    }catch(e){ return null; }
+  }
+  function persistSession(token, role, exp){
+    if(!token) return;
+    try{
+      localStorage.setItem(GB_SESSION_KEY, JSON.stringify({
+        token: String(token),
+        role: role === "owner" ? "owner" : "user",
+        exp: Number(exp) || 0,
+        savedAt: Date.now()
+      }));
+    }catch(e){}
+  }
+  function clearStoredSession(){
+    try{ localStorage.removeItem(GB_SESSION_KEY); }catch(e){}
+  }
+  function setSessionToken(token, role, exp){
+    var value = String(token || "");
+    if(!value) return;
+    window.__gbToken = value;
+    if(role === "owner" || role === "user") sessionRole = role;
+    persistSession(value, sessionRole || "user", exp);
+  }
+  function sessionExpFromResponse(data){
+    var expiresIn = data && data.expiresIn != null ? Number(data.expiresIn) : 0;
+    return expiresIn > 0 ? Math.floor(Date.now() / 1000) + expiresIn : 0;
+  }
+  function sessionTokenIsInvalid(data){
+    var code = data && data.code ? String(data.code) : "";
+    if(code === "session_invalid") return true;
+    if(code === "github_unauthorized") return false;
+    var error = data && data.error ? String(data.error) : "";
+    if(/GitHub/.test(error)) return false;
+    return true;
+  }
+  function handleSessionRevoked(data){
+    window.__gbToken = null;
+    sessionRole = null;
+    clearStoredSession();
+    if(bootInFlight) return;
+    activated = false;
+    building = false;
+    var tabbarEl = $("#tabbar");
+    if(tabbarEl) tabbarEl.style.display = "none";
+    updateGithubAccount(null);
+    gbShowActivateError(data && data.error ? data.error : "انتهت الجلسة — أدخل كود التفعيل مرة واحدة لفتح التطبيق");
+    showPage("page-activate");
+  }
   function gbServerRequest(path, method, body){
     var headers = { "Content-Type": "application/json" };
     if(window.__gbToken) headers.Authorization = "Bearer " + window.__gbToken;
     var options = { method: method || "GET", headers: headers, cache: "no-store" };
     if(body != null) options.body = JSON.stringify(body);
     return fetch(gbApi() + path, options).then(function(r){
+      var renewed = "", renewedExp = 0;
+      try {
+        renewed = r.headers.get("X-GitBuild-Token") || "";
+        renewedExp = Number(r.headers.get("X-GitBuild-Token-Expires") || 0) || 0;
+      }catch(e){ renewed = ""; renewedExp = 0; }
       return r.json().catch(function(){ return {}; }).then(function(d){
-        return { ok: r.ok, status: r.status, data: d };
+        var data = d && typeof d === "object" ? d : {};
+        if(!renewed && typeof data.token === "string") renewed = data.token;
+        if(renewed) setSessionToken(renewed, data.role, renewedExp || sessionExpFromResponse(data));
+        if(r.status === 401 && sessionTokenIsInvalid(data)) handleSessionRevoked(data);
+        return { ok: r.ok, status: r.status, data: data };
       });
     });
   }
@@ -1910,7 +1997,7 @@
       $("#connErr").classList.remove("show");
       activated = true;
       sessionRole = res.data.role;
-      window.__gbToken = res.data.token || null;
+      setSessionToken(res.data.token, res.data.role, sessionExpFromResponse(res.data));
       updateGithubAccount(null);
       $("#tabbar").style.display = "grid";
       showPage("page-home");
@@ -4874,6 +4961,69 @@
     if(updateState && updateState.status === "available") showUpdatePrompt(updateState);
     else checkAppUpdates(true);
   });
+  /* ---------- silent session restore: the activation code is entered once ---------- */
+  function enterAppWithStoredSession(message){
+    activated = true;
+    var tabbarEl = $("#tabbar");
+    if(tabbarEl) tabbarEl.style.display = "grid";
+    updateGithubAccount(null);
+    showPage("page-home");
+    if(message) toast(message);
+  }
+  function bootStoredSession(){
+    var stored = readStoredSession();
+    if(!stored || !gbApi()) return;
+    window.__gbToken = stored.token;
+    sessionRole = stored.role;
+    var page = $("#page-activate");
+    if(page) page.classList.add("session-restoring");
+    bootInFlight = true;
+    var bootSettled = false;
+    var bootTimer = setTimeout(function(){
+      if(bootSettled) return;
+      bootSettled = true;
+      bootInFlight = false;
+      if(page) page.classList.remove("session-restoring");
+      enterAppWithStoredSession("تأخّر التحقق من الجلسة — تم الدخول بالجلسة المحفوظة");
+    }, 12000);
+    gbServerGet("/github/status").then(function(res){
+      clearTimeout(bootTimer);
+      if(bootSettled) return;
+      bootSettled = true;
+      bootInFlight = false;
+      if(page) page.classList.remove("session-restoring");
+      if(res.ok){
+        var data = res.data || {};
+        if(data.role === "owner" || data.role === "user") sessionRole = data.role;
+        activated = true;
+        var tabbarEl = $("#tabbar");
+        if(tabbarEl) tabbarEl.style.display = "grid";
+        updateGithubAccount(data.connected ? data.account : null);
+        showPage("page-home");
+        if(data.connected) loadGitHubRepos(false);
+        return;
+      }
+      if((res.status === 401 || res.status === 403) && sessionTokenIsInvalid(res.data)){
+        window.__gbToken = null;
+        sessionRole = null;
+        clearStoredSession();
+        gbShowActivateError(res.data && res.data.error
+          ? res.data.error
+          : "انتهت الجلسة — أدخل كود التفعيل مرة واحدة لفتح التطبيق");
+        return;
+      }
+      enterAppWithStoredSession("تعذّر التحقق من الجلسة الآن — تم الدخول بالجلسة المحفوظة");
+    }).catch(function(){
+      clearTimeout(bootTimer);
+      if(bootSettled) return;
+      bootSettled = true;
+      bootInFlight = false;
+      if(page) page.classList.remove("session-restoring");
+      enterAppWithStoredSession("لا يوجد اتصال — تم الدخول بالجلسة المحفوظة");
+    });
+  }
+  bootStoredSession();
+
   if(document.documentElement.classList.contains("native-app")){
     checkAppUpdates(false);
     setInterval(function(){ checkAppUpdates(false); }, 6 * 60 * 60 * 1000);
