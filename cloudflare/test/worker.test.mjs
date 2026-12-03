@@ -593,10 +593,15 @@ test("rebuild reuses committed repository files without requiring or uploading s
     if (url.includes("/contents/.github/workflows/android.yml?ref=main") && method === "GET") {
       return jsonResponse({ sha: "workflow-sha-old" });
     }
-    if (url.includes("/contents/gradlew?ref=main") && method === "GET") return jsonResponse({ sha: "wrapper-sha" });
-    if (url.includes("/contents/source.zip?ref=main") && method === "GET") return jsonResponse({ message: "Not Found" }, 404);
-    if ((url.includes("/contents/settings.gradle?ref=main") || url.includes("/contents/settings.gradle.kts?ref=main")) && method === "GET") {
-      return jsonResponse({ message: "Not Found" }, 404);
+    if (url.includes("/git/trees/main?recursive=1") && method === "GET") {
+      return jsonResponse({
+        truncated: false,
+        tree: [
+          { path: "gradlew", type: "blob", mode: "100755", sha: "wrapper-sha", size: 900 },
+          { path: "settings.gradle", type: "blob", mode: "100644", sha: "settings-sha", size: 200 },
+          { path: "app/build.gradle", type: "blob", mode: "100644", sha: "app-sha", size: 400 },
+        ],
+      });
     }
     if (url.includes("/contents/.github/workflows/android.yml") && method === "PUT") {
       return jsonResponse({ content: { path: ".github/workflows/android.yml" } });
@@ -817,4 +822,189 @@ test("streams the real GitHub Artifact ZIP through the Worker", async () => {
     assert.match(response.headers.get("Content-Disposition"), /demo-app-apk-artifact\.zip/);
     assert.deepEqual(new Uint8Array(await response.arrayBuffer()), artifactZip);
   });
+});
+
+test("autofix repairs gradlew, local.properties, settings, memory, and the workflow then rebuilds", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-autofix-all";
+  const token = await issueActivation(env, "GB-AUTOFIX-ALL", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-autofix-token");
+
+  const files = {
+    "gradlew": "#!/bin/sh\r\nexec gradle \"$@\"\r\n",
+    "settings.gradle": "rootProject.name = \"demo-app\"\n",
+    "app/build.gradle": "plugins { id 'com.android.application' }\n",
+    "local.properties": "sdk.dir=C:\\\\Users\\\\dev\\\\AppData\\\\Local\\\\Android\\\\Sdk\n",
+    "gradle.properties": "org.gradle.jvmargs=-Xmx1024m -XX:+UseParallelGC\n",
+    ".github/workflows/android.yml": "name: Old workflow\n",
+  };
+  const written = [];
+  let treeBody = null;
+
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || "GET";
+    const body = init.body ? JSON.parse(init.body) : null;
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer gho-autofix-token");
+    if (url === "https://api.github.com/repos/actual-user/demo-app" && method === "GET") {
+      return jsonResponse({ name: "demo-app", full_name: "actual-user/demo-app", html_url: "https://github.com/actual-user/demo-app", private: false, default_branch: "main", owner: { login: "actual-user" } });
+    }
+    if (url.includes("/git/trees/main?recursive=1") && method === "GET") {
+      return jsonResponse({
+        truncated: false,
+        tree: Object.entries(files).map(([path, text], index) => ({
+          path,
+          type: "blob",
+          mode: path === "gradlew" ? "100644" : "100644",
+          sha: `sha-${index}`,
+          size: text.length,
+        })),
+      });
+    }
+    if (url.includes("/contents/") && method === "GET") {
+      const path = decodeURIComponent(url.split("/contents/")[1].split("?")[0]);
+      if (!(path in files)) return jsonResponse({ message: "Not Found" }, 404);
+      return jsonResponse({
+        type: "file",
+        encoding: "base64",
+        content: Buffer.from(files[path], "utf8").toString("base64"),
+      });
+    }
+    if (url.endsWith("/git/blobs") && method === "POST") {
+      written.push(body);
+      return jsonResponse({ sha: `blob-${written.length}` });
+    }
+    if (url.endsWith("/git/trees") && method === "POST") {
+      treeBody = body;
+      return jsonResponse({ sha: "new-tree" });
+    }
+    if (url.endsWith("/git/commits/head-sha") && method === "GET") {
+      return jsonResponse({ sha: "head-sha", tree: { sha: "base-tree" } });
+    }
+    if (url.endsWith("/git/commits") && method === "POST") return jsonResponse({ sha: "new-commit" });
+    if (url.includes("/git/ref/heads/main") && method === "GET") {
+      return jsonResponse({ object: { sha: "head-sha" } });
+    }
+    if (url.includes("/git/refs/heads/main") && method === "PATCH") return jsonResponse({ object: { sha: "new-commit" } });
+    if (url.includes("/actions/workflows/android.yml/dispatches") && method === "POST") return jsonResponse({}, 204);
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/autofix", {
+      method: "POST",
+      body: { repoName: "demo-app" },
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(result.fixed, true);
+    assert.equal(result.dispatched, true);
+    assert.equal(result.commit, "new-commit");
+    assert.equal(result.projectRoot, ".");
+    const ids = result.fixes.map(fix => fix.id);
+    for (const id of ["gradlew-crlf", "gradlew-executable", "local-properties-sdk", "settings-gradle", "gradle-memory", "workflow-update", "retry-build"]) {
+      assert.ok(ids.includes(id), `missing fix ${id} in ${ids.join(",")}`);
+    }
+    assert.ok(result.fixes.every(fix => fix.title && fix.title.length > 3));
+
+    const paths = treeBody.tree.map(entry => entry.path);
+    for (const path of ["gradlew", "local.properties", "settings.gradle", "gradle.properties", ".github/workflows/android.yml"]) {
+      assert.ok(paths.includes(path), `missing ${path} in ${paths.join(",")}`);
+    }
+    const gradlewEntry = treeBody.tree.find(entry => entry.path === "gradlew");
+    assert.equal(gradlewEntry.mode, "100755");
+    assert.equal(treeBody.base_tree, "base-tree");
+
+    const decode = entry => Buffer.from(written[paths.indexOf(entry) >= 0 ? treeBody.tree.findIndex(item => item.path === entry) : 0].content, "base64").toString("utf8");
+    const gradlewText = decode("gradlew");
+    assert.ok(!gradlewText.includes("\r"), "gradlew must be normalized to LF");
+    const settingsText = decode("settings.gradle");
+    assert.ok(settingsText.includes("pluginManagement"));
+    assert.ok(settingsText.includes("google()"));
+    assert.ok(settingsText.includes("include ':app'"));
+    const propertiesText = decode("gradle.properties");
+    assert.ok(propertiesText.includes("-Xmx3072m"));
+    assert.ok(propertiesText.includes("-XX:+UseParallelGC"));
+    const workflowText = decode(".github/workflows/android.yml");
+    assert.ok(workflowText.includes("assembleDebug"));
+  });
+});
+
+test("autofix asks for a new ZIP when the repository has no Android project files", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-autofix-missing";
+  const token = await issueActivation(env, "GB-AUTOFIX-MISSING", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-autofix-missing-token");
+  const requests = [];
+
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || "GET";
+    requests.push({ url, method });
+    if (url === "https://api.github.com/repos/actual-user/empty-repo" && method === "GET") {
+      return jsonResponse({ name: "empty-repo", full_name: "actual-user/empty-repo", html_url: "https://github.com/actual-user/empty-repo", private: false, default_branch: "main", owner: { login: "actual-user" } });
+    }
+    if (url.includes("/git/trees/main?recursive=1") && method === "GET") {
+      return jsonResponse({ truncated: false, tree: [{ path: "README.md", type: "blob", mode: "100644", sha: "readme-sha" }] });
+    }
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/autofix", {
+      method: "POST",
+      body: { repoName: "empty-repo" },
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 409);
+    assert.equal(result.code, "missing_project");
+    assert.match(result.error, /أعد رفع ملف ZIP/);
+    assert.equal(requests.filter(item => item.method !== "GET").length, 0);
+  });
+});
+
+test("the Android workflow retries with installed Gradle, cleans CRLF, and finds any APK path", async () => {
+  const env = makeEnv();
+  const deviceId = "dev-device-workflow-autofix";
+  const token = await issueActivation(env, "GB-WORKFLOW-AUTOFIX", deviceId);
+  await storeGithubConnection(env, deviceId, "actual-user", "gho-workflow-autofix-token");
+  let workflow = null;
+
+  await withFetch(async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || "GET";
+    if (url === "https://api.github.com/repos/actual-user/demo-app" && method === "GET") {
+      return jsonResponse({ name: "demo-app", full_name: "actual-user/demo-app", html_url: "https://github.com/actual-user/demo-app", private: false, default_branch: "main", owner: { login: "actual-user" } });
+    }
+    if (url.includes("/contents/.github/workflows/android.yml") && method === "GET") {
+      return jsonResponse({ message: "Not Found" }, 404);
+    }
+    if (url.includes("/contents/.github/workflows/android.yml") && method === "PUT") {
+      workflow = Buffer.from(JSON.parse(init.body).content, "base64").toString("utf8");
+      return jsonResponse({ content: { path: ".github/workflows/android.yml" } });
+    }
+    if (url.includes("/actions/workflows/android.yml/dispatches") && method === "POST") return jsonResponse({}, 204);
+    if (url.includes("/git/trees/main?recursive=1") && method === "GET") {
+      return jsonResponse({
+        truncated: false,
+        tree: [
+          { path: "gradlew", type: "blob", mode: "100755", sha: "g" },
+          { path: "settings.gradle", type: "blob", mode: "100644", sha: "s" },
+        ],
+      });
+    }
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, async () => {
+    const response = await worker.fetch(authorized(token, "/github/rebuild", {
+      method: "POST",
+      body: { repoName: "demo-app" },
+    }), env);
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+  });
+
+  assert.ok(workflow, "workflow must be uploaded");
+  assert.ok(workflow.includes("sed -i 's/\\r$//'"), "workflow must normalize CRLF line endings");
+  assert.ok(workflow.includes("chmod +x \"$ROOT/gradlew\""));
+  assert.ok(workflow.includes("retrying with the installed Gradle distribution"));
+  assert.ok(workflow.includes("gradle assembleDebug --no-daemon --stacktrace"));
+  assert.ok(workflow.includes("*/build/outputs/apk/*/*.apk"));
+  assert.ok(workflow.includes("أعد رفع ملف ZIP"));
+  assert.ok(!workflow.includes("\r"));
 });

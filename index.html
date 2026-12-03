@@ -539,6 +539,17 @@
   .fixcard .fx-head{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14.5px;color:var(--gold-txt)}
   .fixcard p{margin:8px 0 0;font-size:13px;line-height:1.9;color:var(--ink-2)}
   .fixcard p b{color:var(--ink);font-family:"IBM Plex Mono",monospace;direction:ltr;display:inline-block}
+  .autofix-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .autofix-actions .btn{min-height:48px;padding:0 20px;border-radius:15px;gap:8px}
+  .autofix-hint{font-size:12px;line-height:1.7;color:var(--ink-2)}
+  .autofix-result{margin-top:12px;padding:12px 13px;border-radius:15px;background:var(--soft-bg);border:1px solid var(--soft-brd)}
+  .autofix-result[hidden]{display:none}
+  .autofix-result-head{font-size:12.5px;font-weight:700;color:var(--gold-txt)}
+  .autofix-result ul{margin:9px 0 0;padding:0;list-style:none;display:grid;gap:8px}
+  .autofix-result li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;align-items:start;font-size:12.5px;line-height:1.7;color:var(--ink)}
+  .autofix-result li b{font-weight:600;overflow-wrap:anywhere}
+  .autofix-result li code{display:block;font:11px/1.5 "IBM Plex Mono",monospace;direction:ltr;text-align:left;color:var(--ink-2);overflow-wrap:anywhere}
+  .autofix-result li .fx-check{color:var(--gold-txt);font-weight:700}
   .failure-details{display:grid;gap:9px;margin-top:13px}
   .failure-details[hidden]{display:none}
   .failure-meta{display:grid;gap:7px}
@@ -1113,6 +1124,17 @@
                 <span class="spin" id="fixSpin" style="margin-inline-start:auto"></span>
               </div>
               <p id="fixText">اكتُشف خطأ في البناء. يُقرأ الخطأ ويُصلَح ثم يُعاد البناء تلقائيًا.</p>
+              <div class="autofix-actions">
+                <button class="btn btn-gold" id="btnAutoFix" type="button">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z"/></svg>
+                  <span class="label">إصلاح تلقائي</span>
+                </button>
+                <span class="autofix-hint">يفحص المستودع، يطبّق كل إصلاح ينطبق، ثم يعيد البناء.</span>
+              </div>
+              <div class="autofix-result" id="autofixResult" hidden>
+                <div class="autofix-result-head" id="autofixResultHead">الإصلاحات المطبّقة</div>
+                <ul id="autofixList"></ul>
+              </div>
               <div class="failure-details" id="failureDetails" hidden>
                 <div class="failure-meta">
                   <div class="failure-meta-row"><span>المهمة</span><b id="failureJobName">—</b></div>
@@ -2805,6 +2827,7 @@
     $("#fixCard").classList.remove("show");
     $("#fixTitle").textContent = "الإصلاح التلقائي";
     $("#fixSpin").style.display = "";
+    resetAutoFixCard();
     setRing(null, "جارٍ تجهيز ملف ZIP للرفع…");
     var vc = $("#verifyCard");
     if(vc){
@@ -3025,6 +3048,116 @@
     } else fallbackCopyFailureDetails(text);
   }
   $("#btnCopyFailureDetails").addEventListener("click", copyFailureDetails);
+  var autoFixBusy = false;
+  function resetAutoFixCard(){
+    autoFixBusy = false;
+    var btn = $("#btnAutoFix");
+    if(btn){
+      btn.disabled = false;
+      var label = btn.querySelector(".label");
+      if(label) label.textContent = "إصلاح تلقائي";
+    }
+    var result = $("#autofixResult");
+    if(result) result.hidden = true;
+    var list = $("#autofixList");
+    if(list) list.innerHTML = "";
+  }
+  function renderAutoFixList(fixes){
+    var box = $("#autofixResult"), list = $("#autofixList");
+    if(!box || !list) return;
+    list.innerHTML = "";
+    var items = fixes || [];
+    items.forEach(function(fix){
+      var li = document.createElement("li");
+      var mark = document.createElement("span");
+      mark.className = "fx-check";
+      mark.textContent = "✓";
+      var body = document.createElement("div");
+      var title = document.createElement("b");
+      title.textContent = fix.title || fix.id || "إصلاح";
+      body.appendChild(title);
+      if(fix.detail){
+        var detail = document.createElement("code");
+        detail.textContent = fix.detail;
+        body.appendChild(detail);
+      }
+      li.appendChild(mark);
+      li.appendChild(body);
+      list.appendChild(li);
+    });
+    $("#autofixResultHead").textContent = "الإصلاحات المطبّقة (" + items.length + ")";
+    box.hidden = items.length === 0;
+  }
+  function setAutoFixButton(text){
+    var btn = $("#btnAutoFix");
+    if(!btn) return;
+    var label = btn.querySelector(".label");
+    if(label) label.textContent = text;
+  }
+  function runAutoFix(){
+    if(autoFixBusy) return;
+    var repoName = window.__repoName || (activeBuildContext && activeBuildContext.repoName) || "";
+    if(!repoName){ toast("ابدأ بناء مشروع أولًا ليُعرف المستودع المطلوب إصلاحه"); return; }
+    if(!window.__gbToken){ toast("أعد تفعيل التطبيق أولًا ثم حاول مجددًا"); return; }
+    autoFixBusy = true;
+    var btn = $("#btnAutoFix");
+    if(btn) btn.disabled = true;
+    setAutoFixButton("جارٍ الفحص والإصلاح…");
+    $("#fixSpin").style.display = "";
+    $("#fixTitle").textContent = "الإصلاح التلقائي يعمل الآن";
+    $("#fixText").textContent = "يفحص GitBuild ملفات المستودع ويطبّق كل إصلاح ينطبق، ثم يعيد البناء.";
+    renderAutoFixList([]);
+    gbServerCall("/github/autofix", { repoName: repoName }).then(function(res){
+      var data = res.data || {};
+      if(!res.ok){
+        if(data.code === "missing_project"){
+          autoFixBusy = false;
+          if(btn) btn.disabled = false;
+          setAutoFixButton("إصلاح تلقائي");
+          $("#fixSpin").style.display = "none";
+          $("#fixTitle").textContent = "ملفات المشروع غير موجودة";
+          $("#fixText").textContent = data.error || "لم نجد ملفات مشروع أندرويد في هذا المستودع. أعد رفع ملف ZIP ليبدأ البناء من جديد.";
+          renderAutoFixList([]);
+          toast("أعد رفع ملف ZIP ليبدأ البناء من جديد");
+          return;
+        }
+        throw new Error(data.error || "تعذّر تنفيذ الإصلاح التلقائي");
+      }
+      autoFixBusy = false;
+      if(btn) btn.disabled = false;
+      setAutoFixButton("إصلاح تلقائي");
+      if(data.actionsUrl) window.__gbActionsUrl = data.actionsUrl;
+      window.__gbRunId = null;
+      window.__gbArtifact = null;
+      window.__gbFailureDetails = null;
+      building = true;
+      built = false;
+      var applied = data.applied || (data.fixes || []).length;
+      resetBuild();
+      resetAutoFixCard();
+      $("#fixCard").classList.add("show");
+      $("#fixTitle").textContent = "طُبّقت الإصلاحات — يُعاد البناء";
+      $("#fixSpin").style.display = "";
+      $("#fixText").textContent = "طبّق GitBuild " + applied + " إصلاحًا في المستودع ثم أرسل بناءً جديدًا إلى GitHub Actions.";
+      renderAutoFixList(data.fixes || []);
+      log('<span class="g">✓</span> إصلاح تلقائي: ' + esc(String(applied)) + ' إصلاحًا في المستودع' + (data.commit ? ' · ' + esc(String(data.commit).slice(0, 7)) : ''));
+      setStep(3, "active", "إعادة البناء بعد الإصلاح التلقائي…");
+      setRing(null, "جارٍ إعادة البناء بعد الإصلاح التلقائي…");
+      $("#buildStateChip").textContent = "يُعاد البناء";
+      $("#buildStateChip").style.color = "var(--gold-txt)";
+      showPage("page-build");
+      toast("طُبّقت الإصلاحات ويُعاد البناء الآن");
+      setTimeout(function(){ pollActualBuild(repoName, Date.now()); }, 1500);
+    }).catch(function(error){
+      autoFixBusy = false;
+      if(btn) btn.disabled = false;
+      setAutoFixButton("إصلاح تلقائي");
+      $("#fixSpin").style.display = "none";
+      $("#fixText").textContent = "تعذّر تنفيذ الإصلاح التلقائي. أعد المحاولة أو ارفع ملف ZIP من جديد.";
+      toast(error && error.message ? error.message : "تعذّر تنفيذ الإصلاح التلقائي");
+    });
+  }
+  $("#btnAutoFix").addEventListener("click", runAutoFix);
   function showBuildError(message, actionsUrl, failureDetails, isGithubRunFailure, terminalState){
     building = false;
     var savedState = terminalState || "failure";
@@ -3039,8 +3172,12 @@
     $("#fixCard").classList.add("show");
     $("#fixTitle").textContent = "تعذّر إكمال البناء";
     $("#fixSpin").style.display = "none";
+    resetAutoFixCard();
     renderFailureDetails(failureDetails);
-    if(failureDetails){
+    if(/لم نجد ملفات مشروع|No Android project files/.test(String(message || ""))){
+      $("#fixTitle").textContent = "ملفات المشروع غير موجودة";
+      $("#fixText").textContent = "لم نجد ملفات مشروع أندرويد في هذا المستودع. أعد رفع ملف ZIP ليبدأ البناء من جديد.";
+    } else if(failureDetails){
       $("#fixText").textContent = failureDetails.log
         ? "فشل GitHub Actions. جُلب اسم المهمة والخطوة وآخر سطور السجل تلقائيًا."
         : "فشل GitHub Actions. جُلب اسم المهمة والخطوة، لكن سجل الخطوة غير متاح: " + (failureDetails.logMessage || "غير متاح مؤقتًا");

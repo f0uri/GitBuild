@@ -290,3 +290,37 @@ test("a finished build installs its APK through the native installer without vis
   assert.match(html, /nativeBridge\.installBuiltApk\([\s\S]*?"\/github\/artifact\?repo="/);
   assert.match(html, /label\.textContent = "جارٍ تنزيل APK وتثبيته داخل التطبيق…"/);
 });
+
+test("the build failure card offers a real auto-fix button wired to POST /github/autofix", () => {
+  const card = sectionBetween('<div class="fixcard" id="fixCard">', '<div class="terminal" id="terminal"');
+  assert.match(card, /<button class="btn btn-gold" id="btnAutoFix" type="button">/);
+  assert.match(card, /<span class="label">إصلاح تلقائي<\/span>/);
+  assert.match(card, /<div class="autofix-actions">/);
+  assert.match(card, /<div class="autofix-result" id="autofixResult" hidden>/);
+  assert.match(card, /<ul id="autofixList"><\/ul>/);
+  assert.match(card, /id="fixTitle"/);
+  assert.match(card, /id="fixText"/);
+  assert.ok(!card.includes(`<a `), "auto-fix must be a button, not a link");
+
+  assert.match(html, /function runAutoFix\(\)\{/);
+  assert.ok(html.includes('gbServerCall("/github/autofix", { repoName: repoName })'));
+  assert.ok(html.includes('$("#btnAutoFix").addEventListener("click", runAutoFix);'));
+  assert.ok(html.includes('data.code === "missing_project"'));
+  assert.ok(html.includes("أعد رفع ملف ZIP ليبدأ البناء من جديد."));
+  assert.ok(html.includes("renderAutoFixList(data.fixes || [])"));
+  assert.match(html, /\.autofix-actions \.btn\{min-height:48px/);
+  assert.match(html, /\.autofix-result\{margin-top:12px/);
+  assert.ok(html.includes("resetAutoFixCard();"), "the failure card state must reset between builds");
+});
+
+test("the worker exposes the auto-fix endpoint that applies every applicable repair then rebuilds", () => {
+  assert.ok(worker.includes('url.pathname === "/github/autofix"'));
+  assert.match(worker, /async function autoFixBuild\(request, env, auth\)/);
+  for (const id of ["gradlew-crlf", "gradlew-executable", "gradlew-create", "local-properties",
+    "local-properties-sdk", "settings-create", "settings-gradle", "gradle-memory", "workflow-update", "retry-build"]) {
+    assert.ok(worker.includes(`"${id}"`), `missing auto-fix id ${id}`);
+  }
+  assert.ok(worker.includes("AUTOFIX_GRADLE_MEMORY_MB = 3072"));
+  assert.ok(worker.includes("commitRepoTextFiles("));
+  assert.match(worker, /لم نجد ملفات مشروع أندرويد في هذا المستودع\. أعد رفع ملف ZIP ليبدأ البناء من جديد\./);
+});

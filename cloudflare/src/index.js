@@ -17,6 +17,7 @@
  *   POST /github/file         { repo, path, content: base64, message }
  *   POST /github/build        { repoName, private, zipBase64 }
  *   POST /github/rebuild      { repoName, zipBase64? }
+ *   POST /github/autofix      { repoName }
  *   GET  /github/build-status?repo=...
  *   GET  /github/artifact?repo=...&runId=...
  */
@@ -75,9 +76,9 @@ jobs:
       - name: Build Android project from repository or ZIP
         shell: bash
         run: |
-          set -euo pipefail
+          set -o pipefail
           ROOT=""
-          if [ -f "$GITHUB_WORKSPACE/gradlew" ] || [ -f "$GITHUB_WORKSPACE/settings.gradle" ] || [ -f "$GITHUB_WORKSPACE/settings.gradle.kts" ]; then
+          if [ -f "$GITHUB_WORKSPACE/gradlew" ] || [ -f "$GITHUB_WORKSPACE/settings.gradle" ] || [ -f "$GITHUB_WORKSPACE/settings.gradle.kts" ] || [ -f "$GITHUB_WORKSPACE/build.gradle" ] || [ -f "$GITHUB_WORKSPACE/build.gradle.kts" ]; then
             ROOT="$GITHUB_WORKSPACE"
           else
             while IFS= read -r file; do
@@ -115,23 +116,62 @@ jobs:
             fi
           fi
           if [ -z "$ROOT" ]; then
-            echo 'No Android Gradle project found. The repository or source.zip must contain gradlew or settings.gradle.'
+            echo "لم نجد ملفات مشروع أندرويد في هذا المستودع. أعد رفع ملف ZIP لإنشاء المشروع."
+            echo "No Android project files were found in the repository or in source.zip. Upload the project ZIP again."
             exit 1
           fi
-          echo \"Building project in $ROOT\"
-          if [ -f \"$ROOT/gradlew\" ]; then
-            chmod +x \"$ROOT/gradlew\"
-            (cd \"$ROOT\" && ./gradlew assembleDebug --no-daemon --stacktrace)
+          echo "Building project in $ROOT"
+
+          # local.properties: use the Android SDK that is installed on the runner.
+          SDK_PATH="$ANDROID_SDK_ROOT"
+          if [ -z "$SDK_PATH" ]; then SDK_PATH="$ANDROID_HOME"; fi
+          if [ -n "$SDK_PATH" ]; then
+            if ! grep -q "^sdk.dir=" "$ROOT/local.properties" 2>/dev/null; then
+              printf 'sdk.dir=%s\n' "$SDK_PATH" >> "$ROOT/local.properties"
+              echo "Prepared local.properties with sdk.dir=$SDK_PATH"
+            fi
+          fi
+
+          # Windows line endings break ./gradlew on Linux runners.
+          for gradle_file in "$ROOT/gradlew" "$ROOT/gradlew.bat" "$ROOT/settings.gradle" "$ROOT/settings.gradle.kts"; do
+            if [ -f "$gradle_file" ] && grep -q $'\\r' "$gradle_file"; then
+              sed -i 's/\\r$//' "$gradle_file" || true
+              echo "Normalized CRLF line endings in $gradle_file"
+            fi
+          done
+
+          if [ -f "$ROOT/gradlew" ]; then
+            chmod +x "$ROOT/gradlew"
+            if (cd "$ROOT" && ./gradlew assembleDebug --no-daemon --stacktrace); then
+              echo "gradlew build succeeded"
+            else
+              echo "gradlew failed — retrying with the installed Gradle distribution"
+              gradle --version || true
+              if ! (cd "$ROOT" && gradle assembleDebug --no-daemon --stacktrace); then
+                echo "Build failed with gradlew and with the installed Gradle distribution."
+                exit 1
+              fi
+            fi
           else
-            gradle -p \"$ROOT\" assembleDebug --no-daemon --stacktrace
+            if ! (cd "$ROOT" && gradle assembleDebug --no-daemon --stacktrace); then
+              echo "Build failed with the installed Gradle distribution."
+              exit 1
+            fi
           fi
-          APK=\"$(find \"$ROOT\" -type f \\( -path '*/build/outputs/apk/debug/*.apk' -o -path '*/build/outputs/apk/*/debug/*.apk' \\) -print | sort | head -n 1)\"
-          if [ -z \"$APK\" ]; then
-            echo 'Gradle completed but no APK was found under build/outputs/apk.'
+
+          # APKs are not always debug-only and not always one level deep.
+          APK="$(find "$ROOT" -type f -path '*/build/outputs/apk/*/*.apk' -print | sort | head -n 1)"
+          if [ -z "$APK" ]; then
+            APK="$(find "$ROOT" -type f -path '*/build/outputs/apk/*/*/*.apk' -print | sort | head -n 1)"
+          fi
+          if [ -z "$APK" ]; then
+            echo "اكتمل Gradle دون إنتاج APK. تأكد أن موديول التطبيق ينتج APK ضمن build/outputs/apk."
+            echo "Gradle finished without producing an APK under **/build/outputs/apk/."
             exit 1
           fi
+          echo "Found APK: $APK"
           mkdir -p output
-          cp \"$APK\" output/app-debug.apk
+          cp "$APK" output/app-debug.apk
           ls -lh output/app-debug.apk
       - name: Save APK artifact
         uses: actions/upload-artifact@v4
@@ -1231,6 +1271,356 @@ async function commitRepositoryZip(accessToken, owner, repoName, branch, archive
   return { commitSha: newCommitSha, updatedFiles: archiveEntries.length };
 }
 
+const AUTOFIX_GRADLEW = [
+  "#!/bin/sh",
+  "# Added by GitBuild autofix: use the Gradle distribution installed on the build machine.",
+  "if command -v gradle >/dev/null 2>&1; then",
+  "  exec gradle \"$@\"",
+  "fi",
+  "echo \"Gradle is not installed on this machine; add the Gradle wrapper or install Gradle.\" >&2",
+  "exit 1",
+  "",
+].join("\n");
+const AUTOFIX_LOCAL_PROPERTIES = "# GitBuild: sdk.dir is provided by the build environment (ANDROID_HOME).\n";
+const AUTOFIX_GRADLE_MEMORY_MB = 3072;
+
+function repoPathJoin(root, name) {
+  return root ? `${root}/${name}` : name;
+}
+
+function repoPathDepth(path) {
+  return path ? path.split("/").filter(Boolean).length : 0;
+}
+
+function locateRepoProject(tree) {
+  const files = (Array.isArray(tree) ? tree : [])
+    .filter(item => item && item.type === "blob" && typeof item.path === "string");
+  const paths = new Set(files.map(item => item.path));
+  const roots = new Set();
+  for (const path of paths) {
+    const name = path.split("/").pop();
+    if (/^(settings\.gradle(\.kts)?|gradlew|build\.gradle(\.kts)?)$/.test(name)) {
+      roots.add(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+    }
+    if (/^(.*\/)?app\/build\.gradle(\.kts)?$/.test(path)) {
+      roots.add(path.replace(/\/?app\/build\.gradle(\.kts)?$/, ""));
+    }
+  }
+  const score = root => (["settings.gradle", "settings.gradle.kts", "gradlew"]
+    .some(name => paths.has(repoPathJoin(root, name))) ? 1 : 0);
+  const ordered = [...roots].sort((a, b) => {
+    const depth = repoPathDepth(a) - repoPathDepth(b);
+    return depth !== 0 ? depth : score(b) - score(a);
+  });
+  const root = ordered.length ? ordered[0] : "";
+  const hasProject = ["settings.gradle", "settings.gradle.kts", "gradlew", "build.gradle", "build.gradle.kts",
+    "app/build.gradle", "app/build.gradle.kts"].some(name => paths.has(repoPathJoin(root, name)));
+  return { root, files, paths, hasProject };
+}
+
+async function readRepoFileText(accessToken, owner, repoName, path, branch) {
+  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+  try {
+    const result = await githubApi(accessToken,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`);
+    const file = result.data;
+    if (!file || file.type !== "file" || file.encoding !== "base64" || typeof file.content !== "string") return null;
+    const bytes = decodeStandardBase64(file.content);
+    if (!bytes || bytes.byteLength > MAX_REPO_TEXT_FILE_BYTES) return null;
+    return dec.decode(bytes);
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+}
+
+function ensureGradleMemory(text) {
+  const current = typeof text === "string" ? text : "";
+  const target = "-Xmx" + AUTOFIX_GRADLE_MEMORY_MB + "m";
+  const encoding = "-Dfile.encoding=UTF-8";
+  const line = /^org\.gradle\.jvmargs=(.*)$/m.exec(current);
+  if (!line) {
+    const base = current && !current.endsWith("\n") ? current + "\n" : current;
+    return base + "org.gradle.jvmargs=" + target + " " + encoding + "\n";
+  }
+  const args = line[1].trim();
+  const xmx = /-Xmx(\d+)([kKmMgG])?/.exec(args);
+  let megabytes = 0;
+  if (xmx) {
+    const unit = (xmx[2] || "m").toLowerCase();
+    const value = Number(xmx[1]);
+    megabytes = unit === "g" ? value * 1024 : unit === "k" ? value / 1024 : value;
+  }
+  if (megabytes >= AUTOFIX_GRADLE_MEMORY_MB && args.includes("-Dfile.encoding")) return null;
+  const rest = args.replace(/-Xmx\S*/g, "").replace(/-Dfile\.encoding=\S*/g, "").replace(/\s+/g, " ").trim();
+  const merged = [target, encoding, rest].filter(Boolean).join(" ");
+  return current.replace(/^org\.gradle\.jvmargs=.*$/m, "org.gradle.jvmargs=" + merged);
+}
+
+function autofixSettingsFile(rootPath, repoName, hasAppModule) {
+  const lines = [
+    "pluginManagement {",
+    "    repositories {",
+    "        google()",
+    "        mavenCentral()",
+    "        gradlePluginPortal()",
+    "    }",
+    "}",
+    "dependencyResolutionManagement {",
+    "    repositories {",
+    "        google()",
+    "        mavenCentral()",
+    "    }",
+    "}",
+  ];
+  if (!rootPath.includes("/")) {
+    const name = String(repoName || "GitBuild").replace(/[^A-Za-z0-9_.-]/g, "_");
+    lines.push("rootProject.name = \"" + name + "\"");
+  }
+  if (hasAppModule) lines.push("include ':app'");
+  return lines.join("\n") + "\n";
+}
+
+async function commitRepoTextFiles(accessToken, owner, repoName, branch, changes, message) {
+  if (!changes.length) return null;
+  const apiRepo = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`;
+  const encodedBranch = branch.split("/").map(encodeURIComponent).join("/");
+  const refResult = await githubApi(accessToken, `${apiRepo}/git/ref/heads/${encodedBranch}`);
+  const headSha = refResult.data && refResult.data.object && refResult.data.object.sha;
+  if (!headSha) throw Object.assign(new Error("تعذّر تحديد آخر commit في الفرع الافتراضي"), { status: 409 });
+  const commitResult = await githubApi(accessToken, `${apiRepo}/git/commits/${encodeURIComponent(headSha)}`);
+  const baseTreeSha = commitResult.data && commitResult.data.tree && commitResult.data.tree.sha;
+  if (!baseTreeSha) throw Object.assign(new Error("تعذّر تحديد شجرة ملفات المستودع"), { status: 409 });
+
+  const blobs = await Promise.all(changes.map(change => githubApi(accessToken, `${apiRepo}/git/blobs`, {
+    method: "POST",
+    body: JSON.stringify({ content: b64(enc.encode(change.text)), encoding: "base64" }),
+  })));
+  const treeEntries = changes.map((change, index) => {
+    const sha = blobs[index].data && blobs[index].data.sha;
+    if (!sha) throw new Error("لم يُرجع GitHub بصمة Blob للملف " + change.path);
+    return { path: change.path, mode: change.mode || "100644", type: "blob", sha };
+  });
+  const treeResult = await githubApi(accessToken, `${apiRepo}/git/trees`, {
+    method: "POST",
+    body: JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries }),
+  });
+  const newTreeSha = treeResult.data && treeResult.data.sha;
+  if (!newTreeSha) throw new Error("لم يُرجع GitHub بصمة شجرة الإصلاحات");
+  const newCommit = await githubApi(accessToken, `${apiRepo}/git/commits`, {
+    method: "POST",
+    body: JSON.stringify({ message, tree: newTreeSha, parents: [headSha] }),
+  });
+  const newCommitSha = newCommit.data && newCommit.data.sha;
+  if (!newCommitSha) throw new Error("لم يُرجع GitHub بصمة commit الإصلاحات");
+  await githubApi(accessToken, `${apiRepo}/git/refs/heads/${encodedBranch}`, {
+    method: "PATCH",
+    body: JSON.stringify({ sha: newCommitSha, force: false }),
+  });
+  return newCommitSha;
+}
+
+async function autoFixRepository(accessToken, owner, repoName, branch, repository, tree) {
+  const located = locateRepoProject(tree);
+  const { root, paths, files } = located;
+  const changes = [];
+  const fixes = [];
+  const addChange = (path, text, mode = "100644") => {
+    const existing = changes.find(change => change.path === path);
+    if (existing) {
+      existing.text = text;
+      existing.mode = mode;
+      return;
+    }
+    changes.push({ path, text, mode });
+  };
+  const addFix = (id, title, detail) => fixes.push({ id, title, detail });
+
+  const gradlewPath = repoPathJoin(root, "gradlew");
+  const gradlewItem = files.find(item => item.path === gradlewPath);
+  if (gradlewItem) {
+    const gradlewText = await readRepoFileText(accessToken, owner, repoName, gradlewPath, branch);
+    let normalized = gradlewText;
+    if (typeof gradlewText === "string") {
+      normalized = gradlewText.replace(/\r\n?/g, "\n");
+      if (normalized !== gradlewText) addFix("gradlew-crlf", "تنظيف نهايات أسطر gradlew (CRLF)", gradlewPath);
+    }
+    if (gradlewItem.mode !== "100755") {
+      addChange(gradlewPath, typeof normalized === "string" ? normalized : AUTOFIX_GRADLEW, "100755");
+      addFix("gradlew-executable", "جعل gradlew قابلًا للتنفيذ", gradlewPath);
+    } else if (typeof normalized === "string" && normalized !== gradlewText) {
+      addChange(gradlewPath, normalized, "100755");
+    }
+  } else if (located.hasProject) {
+    addChange(gradlewPath, AUTOFIX_GRADLEW, "100755");
+    addFix("gradlew-create", "إنشاء gradlew يستخدم Gradle المثبّت", gradlewPath);
+  }
+
+  const localPropertiesPath = repoPathJoin(root, "local.properties");
+  const localPropertiesText = paths.has(localPropertiesPath)
+    ? await readRepoFileText(accessToken, owner, repoName, localPropertiesPath, branch) : null;
+  if (paths.has(localPropertiesPath) && localPropertiesText == null) {
+    // Binary or oversized file: leave it untouched.
+  } else if (localPropertiesText == null) {
+    addChange(localPropertiesPath, AUTOFIX_LOCAL_PROPERTIES, "100644");
+    addFix("local-properties", "إضافة local.properties متوافق مع CI", localPropertiesPath);
+  } else {
+    const sdkLine = /^sdk\.dir=(.*)$/m.exec(localPropertiesText);
+    if (sdkLine && !sdkLine[1].trim().startsWith("/")) {
+      addChange(localPropertiesPath,
+        localPropertiesText.replace(/^sdk\.dir=.*$/m, "# sdk.dir is provided by the build environment (ANDROID_HOME)."),
+        "100644");
+      addFix("local-properties-sdk", "تصحيح مسار sdk.dir غير الصالح", localPropertiesPath);
+    }
+  }
+
+  const settingsKtsPath = repoPathJoin(root, "settings.gradle.kts");
+  const settingsGroovyPath = repoPathJoin(root, "settings.gradle");
+  const settingsPath = paths.has(settingsKtsPath) ? settingsKtsPath : (paths.has(settingsGroovyPath) ? settingsGroovyPath : null);
+  const hasAppModule = paths.has(repoPathJoin(root, "app/build.gradle")) || paths.has(repoPathJoin(root, "app/build.gradle.kts"));
+  if (!settingsPath && hasAppModule) {
+    addChange(settingsGroovyPath, autofixSettingsFile(root, repository.name || repoName, true), "100644");
+    addFix("settings-create", "إنشاء settings.gradle للمشروع", settingsGroovyPath);
+  } else if (settingsPath) {
+    const settingsText = await readRepoFileText(accessToken, owner, repoName, settingsPath, branch);
+    if (typeof settingsText === "string") {
+      let updated = settingsText;
+      const isKts = settingsPath.endsWith(".kts");
+      if (!/pluginManagement\s*\{/.test(updated)) {
+        updated = "pluginManagement {\n    repositories {\n        google()\n        mavenCentral()\n        gradlePluginPortal()\n    }\n}\n" + updated;
+      }
+      if (!/dependencyResolutionManagement\s*\{/.test(updated)) {
+        updated = updated.replace(/\s*$/, "") + "\n\ndependencyResolutionManagement {\n    repositories {\n        google()\n        mavenCentral()\n    }\n}\n";
+      }
+      const includesApp = /include\s*\(?\s*['"]:app['"]/.test(updated);
+      if (hasAppModule && !includesApp) {
+        updated = updated.replace(/\s*$/, "") + (isKts ? "\ninclude(\":app\")\n" : "\ninclude ':app'\n");
+      }
+      if (updated !== settingsText) {
+        addChange(settingsPath, updated, "100644");
+        addFix("settings-gradle", "إصلاح settings.gradle (المستودعات والموديولات)", settingsPath);
+      }
+    }
+  }
+
+  const gradlePropertiesPath = repoPathJoin(root, "gradle.properties");
+  const propertiesText = paths.has(gradlePropertiesPath)
+    ? await readRepoFileText(accessToken, owner, repoName, gradlePropertiesPath, branch) : null;
+  const memoryFix = ensureGradleMemory(propertiesText);
+  if (memoryFix && memoryFix !== propertiesText) {
+    addChange(gradlePropertiesPath, memoryFix, "100644");
+    addFix("gradle-memory", "رفع ذاكرة Gradle (JVM)", gradlePropertiesPath);
+  }
+
+  const workflowPath = ".github/workflows/android.yml";
+  const workflowText = paths.has(workflowPath)
+    ? await readRepoFileText(accessToken, owner, repoName, workflowPath, branch) : null;
+  if (workflowText !== ANDROID_WORKFLOW) {
+    addChange(workflowPath, ANDROID_WORKFLOW, "100644");
+    addFix("workflow-update", workflowText == null
+      ? "إضافة workflow بناء محدّث (gradlew، الذاكرة، اكتشاف APK)"
+      : "تحديث workflow البناء بإصلاحات gradlew والذاكرة واكتشاف APK", workflowPath);
+  }
+
+  const commitSha = await commitRepoTextFiles(accessToken, owner, repoName, branch, changes,
+    "Apply GitBuild autofix: gradlew, local.properties, settings, Gradle memory, workflow");
+  return { commitSha, changes, fixes };
+}
+
+async function autoFixBuild(request, env, auth) {
+  const { connection, accessToken } = await getGithubConnection(auth, env);
+  if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
+  if (!(await rateLimit(env, `github-autofix:${auth.deviceId}`, 5))) {
+    return json({ error: "وصلت إلى حد الإصلاح التلقائي مؤقتًا — حاول بعد دقيقة" }, 429);
+  }
+  const body = await jsonBody(request);
+  if (!body) return json({ error: "تعذّر قراءة بيانات الإصلاح التلقائي" }, 400);
+  const repoName = String(body.repoName || "");
+  if (!validRepoName(repoName)) return json({ error: "اسم المستودع غير صالح" }, 400);
+
+  const owner = connection.login;
+  let repository;
+  try {
+    repository = await getOwnedRepository(accessToken, owner, repoName);
+  } catch (error) {
+    return repoEditorError(error);
+  }
+  const branch = repository.default_branch || "main";
+
+  let tree;
+  try {
+    const treeResult = await githubApi(accessToken,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+    tree = Array.isArray(treeResult.data && treeResult.data.tree) ? treeResult.data.tree : [];
+  } catch (error) {
+    return json({
+      error: "تعذّر فحص ملفات المستودع لإصلاحها",
+      detail: error.status ? `GitHub API HTTP ${error.status}` : "network",
+    }, 502);
+  }
+
+  const located = locateRepoProject(tree);
+  const hasSourceZip = located.paths.has("source.zip");
+  if (!located.hasProject && !hasSourceZip) {
+    return json({
+      error: "لم نجد ملفات مشروع أندرويد في هذا المستودع. أعد رفع ملف ZIP ليبدأ البناء من جديد.",
+      code: "missing_project",
+      fixes: [],
+    }, 409);
+  }
+
+  let result;
+  try {
+    result = await autoFixRepository(accessToken, owner, repoName, branch, repository, tree);
+  } catch (error) {
+    return json({
+      error: "تعذّر حفظ إصلاحات المشروع في المستودع",
+      detail: error.status ? `GitHub API HTTP ${error.status}` : "network",
+      fixes: [],
+    }, 502);
+  }
+
+  const fixes = result.fixes.map(fix => ({ ...fix, applied: true }));
+  const requestedAt = new Date().toISOString();
+  const buildKey = `build:${await storageId(env, `${auth.deviceId}:${owner}:${repoName}`)}`;
+  await env.KV.put(buildKey, JSON.stringify({ requestedAt, runId: null, owner, repo: repoName }), { expirationTtl: 60 * 60 * 24 * 30 });
+
+  fixes.push({ id: "retry-build", title: "إعادة تشغيل البناء بعد الإصلاح", detail: ".github/workflows/android.yml", applied: true });
+
+  const actionsUrl = `${repository.html_url || `https://github.com/${owner}/${repoName}`}/actions`;
+  try {
+    await githubApi(accessToken,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/actions/workflows/android.yml/dispatches`,
+      { method: "POST", body: JSON.stringify({ ref: branch }) });
+  } catch (error) {
+    return json({
+      error: "طُبّقت الإصلاحات في المستودع، لكن تعذّر تشغيل GitHub Actions. افتح Actions وشغّل البناء يدويًا.",
+      fixed: true,
+      repo: repoName,
+      fixes,
+      commit: result.commitSha,
+      files: result.changes.map(change => change.path),
+      dispatched: false,
+      actionsUrl,
+      detail: error.status ? `GitHub API HTTP ${error.status}` : "network",
+    }, 502);
+  }
+
+  return json({
+    fixed: true,
+    repo: repository.name || repoName,
+    branch,
+    projectRoot: located.root || ".",
+    commit: result.commitSha,
+    applied: fixes.length,
+    files: result.changes.map(change => change.path),
+    fixes,
+    dispatched: true,
+    actionsUrl,
+    state: "queued",
+  });
+}
+
 async function startBuild(request, env, auth) {
   const { connection, accessToken } = await getGithubConnection(auth, env);
   if (!connection) return json({ error: "اربط حساب GitHub أولًا" }, 409);
@@ -1359,14 +1749,16 @@ async function rebuildBuild(request, env, auth) {
       updatedFiles = update.updatedFiles;
     } else {
       const workflowSha = await getRepoContentSha(accessToken, owner, repoName, workflowPath, branch);
-      const [sourceZipSha, wrapperSha, settingsGradleSha, settingsKtsSha] = await Promise.all([
-        getRepoContentSha(accessToken, owner, repoName, "source.zip", branch),
-        getRepoContentSha(accessToken, owner, repoName, "gradlew", branch),
-        getRepoContentSha(accessToken, owner, repoName, "settings.gradle", branch),
-        getRepoContentSha(accessToken, owner, repoName, "settings.gradle.kts", branch),
-      ]);
-      if (!sourceZipSha && !wrapperSha && !settingsGradleSha && !settingsKtsSha) {
-        return json({ error: "لا يوجد source.zip أو مشروع Gradle في جذر المستودع لإعادة بنائه" }, 409);
+      const treeResult = await githubApi(accessToken,
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+      const tree = Array.isArray(treeResult.data && treeResult.data.tree) ? treeResult.data.tree : [];
+      const located = locateRepoProject(tree);
+      const hasSourceZip = tree.some(item => item && item.type === "blob" && item.path === "source.zip");
+      if (!located.hasProject && !hasSourceZip) {
+        return json({
+          error: "لم نجد ملفات مشروع أندرويد في هذا المستودع. أعد رفع ملف ZIP ليبدأ البناء من جديد.",
+          code: "missing_project",
+        }, 409);
       }
       await putRepoContent(accessToken, owner, repoName, workflowPath,
         encodeTextBase64(ANDROID_WORKFLOW), "Update GitBuild Android workflow", branch, workflowSha);
@@ -1574,6 +1966,7 @@ export default {
       if (url.pathname === "/github/file" && request.method === "POST") return saveRepoFile(request, env, auth);
       if (url.pathname === "/github/build" && request.method === "POST") return startBuild(request, env, auth);
       if (url.pathname === "/github/rebuild" && request.method === "POST") return rebuildBuild(request, env, auth);
+      if (url.pathname === "/github/autofix" && request.method === "POST") return autoFixBuild(request, env, auth);
       if (url.pathname === "/github/build-status" && request.method === "GET") return buildStatus(request, env, auth, url);
       if (url.pathname === "/github/artifact" && request.method === "GET") return downloadArtifact(request, env, auth, url);
     }
