@@ -150,3 +150,58 @@ test("the activation lock contains no device identifier or device details", () =
   assert.doesNotMatch(lockMarkup, /معرّف|معرف الجهاز|هذا الجهاز|معلومات الجهاز/);
   assert.doesNotMatch(html, /id="deviceChip"/);
 });
+
+test("the connection error card keeps only «تعذّر الاتصال» and retries silently", () => {
+  const start = html.indexOf('<div class="conn-err" id="connErr"');
+  assert.notEqual(start, -1, "connection error card exists");
+  const end = html.indexOf("</section>", start);
+  const card = html.slice(start, end);
+  const visibleText = card.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  assert.equal(visibleText, "تعذّر الاتصال", "the red card must show a single phrase");
+  assert.doesNotMatch(card, /<p[\s>]/, "no explanatory paragraph is allowed");
+  assert.doesNotMatch(card, /conn-status|connStatusText/, "no retry/countdown row is allowed");
+  assert.match(card, /class="conn-ic"[^>]*>[\s\S]*?<svg/, "the warning icon stays");
+  assert.ok(!html.includes("connStatusText"));
+  assert.ok(!html.includes("سيُعاد التحقق"));
+  assert.ok(!html.includes("سيعيد التطبيق المحاولة تلقائيًا"));
+
+  const retrySource = sourceBetween(
+    "  function stopActivationRetry(){",
+    "  function gbShowActivateError(msg){"
+  );
+  assert.doesNotMatch(retrySource, /textContent/, "retries must not print any text");
+  assert.doesNotMatch(retrySource, /setInterval/, "no countdown timer is allowed");
+
+  const timers = [];
+  const toggles = { "#connErr": [], "#activateErr": [] };
+  const retried = [];
+  const context = vm.createContext({
+    $: selector => ({
+      classList: {
+        add(name) { toggles[selector].push("add:" + name); },
+        remove(name) { toggles[selector].push("remove:" + name); },
+      },
+    }),
+    setTimeout: (fn, delay) => { timers.push({ fn, delay }); return timers.length; },
+    clearTimeout: () => {},
+    clearInterval: () => {},
+    activationRetryTimer: null,
+    activationRetryInterval: null,
+    activationRetryCount: 0,
+    actInput: { value: "GB-LOCK-1" },
+    gbServerActivate(code) { retried.push(code); },
+  });
+  vm.runInContext(`${retrySource}\nshowActivationConnectionError("GB-LOCK-1");`, context);
+
+  assert.deepEqual(toggles["#connErr"], ["add:show"]);
+  assert.deepEqual(toggles["#activateErr"], ["remove:show"]);
+  assert.equal(timers.length, 1, "one silent retry is scheduled");
+  assert.equal(timers[0].delay, 5000);
+
+  timers[0].fn();
+  assert.deepEqual(retried, ["GB-LOCK-1"], "the retry re-submits the same code with no user action");
+  assert.equal(context.activationRetryTimer, null);
+
+  vm.runInContext('showActivationConnectionError("GB-LOCK-1");', context);
+  assert.equal(timers[1].delay, 10000, "the retry backoff keeps growing in the background");
+});
