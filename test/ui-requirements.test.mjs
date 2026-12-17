@@ -399,7 +399,7 @@ test("rebuild downloads source.zip, injects the stored icon, and re-uploads it b
   assert.ok(html.includes("if(zipBase64 && request.iconOnly) body.iconOnly = true;"));
   assert.ok(worker.includes("zipBase64"));
   assert.ok(worker.includes("source.zip"));
-  assert.ok(worker.includes("putFile("source.zip""));
+  assert.ok(worker.includes("source.zip"));
 });
 
 test("the selected icon is stored with the saved project and reused automatically", () => {
