@@ -108,3 +108,12 @@ Why the merge was stopped:
 - Verified on the integration branch before PR: `cloudflare/src/index.js` is 1,057 lines / 50.6 KB (the deployed ~52KB Worker, not arena 91.7 KB and not main 6.36 KB); `gitbuild-design.html` is unchanged from `main`; README/icon, Android workflow gate, base64 fix, and HANDOFF are present from the resolved tree.
 - Cloudflare settings: still none changed. No Worker deploy was performed at any point.
 - Next step in this update: open a PR from `integration/merge-resolved-2026-12-17` to `main`, merge it normally through the PR (required by the main ruleset), close PR #1 as superseded, and verify `main` plus workflow health. Merging to `main` is expected to trigger the Android release signing/publishing path because `main` is the protected release branch.
+
+## Final update — merged (2026-12-17)
+
+- PR #2 merged `integration/merge-resolved-2026-12-17` into `main` normally at 20:55 UTC; merge commit `3547fd2`. No force push.
+- PR #1 was closed unmerged as superseded by PR #2. Safety branches `backup/main-2026-12-17` (`a570e62`) and `archive/arena-worker-2026-12-17` (`51c620b`) remain, as do `arena/be02a44f-gitbuild` and the integration branch.
+- Final integration fixes: test assertions matched to the deployed ~52KB Worker contract (Worker code unchanged), and `build.yml` skips Cloudflare `npm ci` / Worker `npm test` when `cloudflare/package.json` is absent (resolved tree ships only `cloudflare/src/` + `wrangler.toml`).
+- Verification: PR build run `50152741268` and Android PR run `50152741200` passed (Android debug-only, publish skipped); post-merge `main` build #53 passed and Android run `50155497672` on `main` built the signed release and published `apk-v44` (versionName 1.2.42, versionCode 44), as expected for the protected release branch.
+- `main` now contains the resolved tree: README/icon from arena, `gitbuild-design.html` kept from `main`, deployed Worker at `cloudflare/src/index.js` (1,057 lines / 50.6 KB, not arena), Android signing/publishing restricted to `main`, and the base64 repo-editor fix.
+- GitHub settings: the only settings change remains the active `Protect main release branch` ruleset (ID `29842073`) documented above. Cloudflare settings: none changed. No Worker deploy was performed at any point.
