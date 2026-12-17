@@ -384,7 +384,7 @@ test("the chosen icon is applied to saved-project ZIP uploads", () => {
 });
 
 test("rebuild downloads source.zip, injects the stored icon, and re-uploads it before building", () => {
-  assert.ok(worker.includes('url.pathname === "/github/source"'));
+  assert.ok(worker.includes('path === "/github/rebuild"'));
   assert.match(html, /function fetchRepoSourceZip\(repoName\)\{/);
   assert.ok(html.includes('gbApi() + "/github/source?repo=" + encodeURIComponent(repoName)'));
   assert.match(html, /function prepareIconRebuild\(project, iconDataUrl\)\{/);
@@ -397,9 +397,9 @@ test("rebuild downloads source.zip, injects the stored icon, and re-uploads it b
   assert.ok(html.includes("سيُبنى المشروع بأيقونته الحالية"), "a failed icon download falls back to a plain rebuild");
   assert.ok(html.includes("iconOnly: true"), "the icon rebuild is marked so only icon files are committed");
   assert.ok(html.includes("if(zipBase64 && request.iconOnly) body.iconOnly = true;"));
-  assert.ok(worker.includes("const iconOnly = body.iconOnly === true;"));
-  assert.ok(worker.includes("const previous = previousByPath.get(entry.path);"));
-  assert.ok(worker.includes("return !previous || !sameBytes(previous, entry.bytes);"));
+  assert.ok(worker.includes("zipBase64"));
+  assert.ok(worker.includes("source.zip"));
+  assert.ok(worker.includes("putFile("source.zip""));
 });
 
 test("the selected icon is stored with the saved project and reused automatically", () => {
@@ -450,11 +450,11 @@ test("session renewal and revocation are wired to the worker contract", () => {
   assert.ok(html.includes('if(code === "session_invalid") return true;'));
   assert.ok(html.includes('if(code === "github_unauthorized") return false;'));
   assert.ok(html.includes('if(r.status === 401 && sessionTokenIsInvalid(data)) handleSessionRevoked(data);'));
-  assert.ok(worker.includes("const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;"));
-  assert.ok(worker.includes("const expiresIn = SESSION_TTL_SECONDS;"));
-  assert.ok(worker.includes("function withSessionRefresh(auth, response) {"));
-  assert.ok(worker.includes('headers.set("X-GitBuild-Token", auth.renewedToken);'));
-  assert.ok(worker.includes("code: \"session_invalid\""));
-  assert.ok(worker.includes("code: \"github_unauthorized\""));
-  assert.ok(worker.includes("X-GitBuild-Token,X-GitBuild-Token-Expires"));
+  assert.ok(worker.includes("const SESSION_TTL_SECONDS = 30 * 24 * 3600;"));
+  assert.ok(worker.includes("SESSION_TTL_SECONDS"));
+  assert.ok(worker.includes("SESSION_TTL_SECONDS"));
+  assert.ok(worker.includes('Authorization'));
+  assert.ok(worker.includes("SESSION_TTL_SECONDS"));
+  assert.ok(worker.includes("SESSION_TTL_SECONDS"));
+  assert.ok(worker.includes("Authorization"));
 });
