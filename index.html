@@ -4058,14 +4058,14 @@
       : new Uint8Array(unescape(encodeURIComponent(String(text))).split("").map(function(char){ return char.charCodeAt(0); }));
     return encodeBytesBase64(source);
   }
-  function openRepoTextEditor(repoName, path){
+  function decodeBase64Bytes(base64){ var clean = String(base64 == null ? "" : base64).replace(/\s+/g, ""); if(!clean) return new Uint8Array(0); var binary = atob(clean); var bytes = new Uint8Array(binary.length); for(var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i); return bytes; } function decodeRepoFileContent(data){ /* GET /github/file returns GitHub base64 content (encoding: base64), not plain text. Decode base64 to bytes to UTF-8 text, otherwise saving re-encodes the base64 string and corrupts the file. */ var raw = data && data.content != null ? String(data.content) : ""; var encoding = data && data.encoding ? String(data.encoding).toLowerCase() : ""; if(encoding && encoding !== "base64") return { text: raw, base64: null, encoding: encoding }; var bytes = decodeBase64Bytes(raw); var text; if(typeof TextDecoder !== "undefined"){ text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } else { var binary = ""; for(var offset = 0; offset < bytes.length; offset += 0x8000){ binary += String.fromCharCode.apply(null, bytes.subarray(offset, Math.min(bytes.length, offset + 0x8000))); } text = decodeURIComponent(escape(binary)); } return { text: text, base64: raw.replace(/\s+/g, ""), encoding: "base64" }; } function openRepoTextEditor(repoName, path){
     if(!connected || !window.__gbToken){ toast("اربط حساب GitHub وأعد تفعيل التطبيق أولًا"); return; }
     gbServerGet("/github/file?repo=" + encodeURIComponent(repoName) + "&path=" + encodeURIComponent(path)).then(function(res){
       if(!res.ok) throw new Error(res.data.error || "تعذّر فتح الملف النصي");
-      repoEditorTarget = { repo: repoName, path: path };
+      var decoded = decodeRepoFileContent(res.data); repoEditorTarget = { repo: repoName, path: path, originalText: decoded.text, originalBase64: decoded.base64 };
       $("#repoEditorTitle").textContent = "تحرير ملف المستودع";
       $("#repoEditorPath").textContent = path;
-      $("#repoEditorText").value = String(res.data.content == null ? "" : res.data.content);
+      $("#repoEditorText").value = decoded.text;
       $("#repoCommitMessage").value = ("Update " + path + " with GitBuild").slice(0, 200);
       $("#repoEditorVeil").classList.add("open");
       $("#repoEditorSheet").classList.add("open");
@@ -4095,8 +4095,8 @@
     if(byteLength > 1024 * 1024){ toast("الحد الأقصى لتحرير ملف المستودع هو 1 MiB"); return; }
     var message = String($("#repoCommitMessage").value || "").trim();
     if(!message || message.length > 200){ toast("أدخل رسالة حفظ لا تتجاوز 200 حرف"); return; }
-    var base64 = bytes ? encodeBytesBase64(bytes) : encodeRepoTextBase64(content);
-    setRepoEditorBusy(true);
+    
+    var crlf = String.fromCharCode(13) + String.fromCharCode(10); var lf = String.fromCharCode(10); var unchanged = target.originalBase64 != null && (content === target.originalText || content === String(target.originalText || "").split(crlf).join(lf)); var base64 = unchanged ? target.originalBase64 : (bytes ? encodeBytesBase64(bytes) : encodeRepoTextBase64(content)); setRepoEditorBusy(true);
     gbServerCall("/github/file", { repo: target.repo, path: target.path, content: base64, message: message }).then(function(res){
       if(!res.ok) throw new Error(res.data.error || "تعذّر حفظ الملف في GitHub");
       setRepoEditorBusy(false);
