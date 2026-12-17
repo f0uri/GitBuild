@@ -64,6 +64,8 @@ Files: `index.html`, `test/repo-editor-base64.test.mjs`
 
 - Bug: Worker `GET /github/file` returns base64 content, but the arena UI loaded `res.data.content` into the editor as plain text and re-encoded it on save, double-encoding/corrupting files.
 - Fix: `decodeBase64Bytes` / `decodeRepoFileContent` decode base64 → bytes → UTF-8 text (fatal on binary/non-UTF-8, so the text editor refuses instead of lossy-editing). The editor shows decoded text and remembers `originalText` + `originalBase64`.
+
+- Test-contract update on the integration branch: `test/ui-requirements.test.mjs` assertions that expected arena-Worker-only internals (ZIP extract/commit helpers, `/github/source`, autofix fix IDs, session-refresh headers/codes) were updated to the deployed ~52KB Worker contract (`zipExtract`, contents API, `/github/rebuild`, inline autofix fixes, `SESSION_TTL_SECONDS = 30 * 24 * 3600`, `Authorization`). The Worker itself was not changed. This was done after PR #2 build showed 35 pass / 5 fail for those arena-only assertions.
 - Unchanged save reuses the original base64 exactly, preserving bytes unchanged (including BOM / CRLF cases). Edited text is encoded once via the existing `encodeRepoTextBase64`.
 - Verification: `build` workflow run for `3256f6c` succeeded (`npm test`, including the new round-trip tests for Arabic/UTF-8 + CRLF, BOM preservation via original base64, and binary refusal). `build` runs for `ce465f5` and `cd63afb` also succeeded.
 
