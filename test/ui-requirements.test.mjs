@@ -155,7 +155,7 @@ test("saved repository editing offers ZIP update and an in-app file browser", ()
   assert.ok(html.includes('showPage("page-projects");'));
   assert.match(html, /loadRepoFiles\(repoName, false\)/);
   assert.match(html, /#page-home\.saved-repo-edit-mode #dropzone/);
-  assert.match(worker, /function zipExtract\(buf\)/);
+  assert.match(worker, /function zipExtract\(bytes, wantName\)/);
   assert.match(worker, /const putFile = async \(filePath/);
   assert.match(worker, /\/contents\//);
   assert.match(worker, /zipPut = await putFile\("source\.zip"/);
