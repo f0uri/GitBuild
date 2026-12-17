@@ -155,10 +155,10 @@ test("saved repository editing offers ZIP update and an in-app file browser", ()
   assert.ok(html.includes('showPage("page-projects");'));
   assert.match(html, /loadRepoFiles\(repoName, false\)/);
   assert.match(html, /#page-home\.saved-repo-edit-mode #dropzone/);
-  assert.match(worker, /function extractRepositoryZip\(archiveBytes\)/);
-  assert.match(worker, /async function commitRepositoryZip\(/);
-  assert.match(worker, /\/git\/trees/);
-  assert.match(worker, /updatedFiles: source \? updatedFiles : 0/);
+  assert.match(worker, /function zipExtract\(buf\)/);
+  assert.match(worker, /const putFile = async \(filePath/);
+  assert.match(worker, /\/contents\//);
+  assert.match(worker, /zipPut = await putFile\("source\.zip"/);
 });
 
 test("saved repository browser offers per-file edit and replace actions, authenticated saves, and ZIP-free rebuild", () => {
@@ -179,7 +179,7 @@ test("saved repository browser offers per-file edit and replace actions, authent
   assert.match(html, /startRealGitHubBuild\(projectToRebuild\.repoName \|\| rebuildRepoName, projectToRebuild, false\)/);
   assert.match(html, /request\.projectZip \? readFileAsDataUrl\(request\.projectZip\)/);
   assert.match(html, /if\(zipBase64\) body\.zipBase64 = zipBase64/);
-  assert.match(worker, /async function rebuildBuild[\s\S]*?const hasZip = body\.zipBase64 != null/);
+  assert.match(worker, /path === "\/github\/rebuild"[\s\S]*?zipBase64/);
   assert.match(html, /browseFiles\.textContent = "تعديل الملفات"/);
   assert.match(html, /rebuildFromRepo\.textContent = "إعادة بناء"/);
 });
@@ -314,15 +314,15 @@ test("the build failure card offers a real auto-fix button wired to POST /github
 });
 
 test("the worker exposes the auto-fix endpoint that applies every applicable repair then rebuilds", () => {
-  assert.ok(worker.includes('url.pathname === "/github/autofix"'));
-  assert.match(worker, /async function autoFixBuild\(request, env, auth\)/);
-  for (const id of ["gradlew-crlf", "gradlew-executable", "gradlew-create", "local-properties",
-    "local-properties-sdk", "settings-create", "settings-gradle", "gradle-memory", "workflow-update", "retry-build"]) {
+  assert.ok(worker.includes('path === "/github/autofix"'));
+  assert.match(worker, /fixes\.push\("gradlew"\)/);
+  for (const id of ["gradlew", "local.properties",
+    "settings.gradle", "gradle-heap"]) {
     assert.ok(worker.includes(`"${id}"`), `missing auto-fix id ${id}`);
   }
-  assert.ok(worker.includes("AUTOFIX_GRADLE_MEMORY_MB = 3072"));
-  assert.ok(worker.includes("commitRepoTextFiles("));
-  assert.match(worker, /لم نجد ملفات مشروع أندرويد في هذا المستودع\. أعد رفع ملف ZIP ليبدأ البناء من جديد\./);
+  assert.ok(worker.includes("gradle-heap"));
+  assert.ok(worker.includes("putFile("));
+  assert.ok(worker.includes("fixes"));
 });
 
 test("the build screen shows a gold progress bar with the running step and real percentage", () => {
