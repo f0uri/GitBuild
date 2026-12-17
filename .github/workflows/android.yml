@@ -1,0 +1,194 @@
+name: android
+
+# Release gate (2026-12-17): signing and publishing are restricted to the
+# protected release branch `main` (push / workflow_dispatch on main only).
+# Every other branch and every pull request builds a debug APK artifact only:
+# no signing secrets are exposed, no release build, no GitHub Release.
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "index.html"
+      - "docs/icon.png"
+      - "build.js"
+      - "android/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "index.html"
+      - "docs/icon.png"
+      - "build.js"
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version_code: ${{ steps.version.outputs.version_code }}
+      version_name: ${{ steps.version.outputs.version_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Set monotonic Android version
+        id: version
+        run: |
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 2))
+          VERSION_NAME="1.2.${GITHUB_RUN_NUMBER}"
+          echo "GITBUILD_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "GITBUILD_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "الإصدار: $VERSION_NAME (versionCode $VERSION_CODE)"
+
+      # Signing secrets are only materialised on the protected release
+      # branch. This step is skipped on every other branch / PR.
+      - name: Prepare release signing key
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for secret_name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!secret_name:-}" ]; then
+              echo "::error title=Missing Android signing secret::$secret_name is required to publish an updateable Release APK."
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/gitbuild-release.jks"
+          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"; then
+            echo "::error title=Invalid keystore encoding::ANDROID_KEYSTORE_BASE64 must be standard Base64 of the keystore file, not the raw file or a password."
+            exit 1
+          fi
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error title=Empty keystore::ANDROID_KEYSTORE_BASE64 decoded to an empty file."
+            exit 1
+          fi
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        working-directory: android
+        env:
+          # Empty unless this is a non-PR run on main, so branch/PR builds
+          # never receive signing credentials.
+          ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.ANDROID_KEY_PASSWORD || '' }}
+        run: |
+          BUILD_LOG="$RUNNER_TEMP/gitbuild-android-build.log"
+          BUILD_STATUS=0
+          # Debug-only everywhere except the protected release branch.
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] || [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Debug build only: event=$GITHUB_EVENT_NAME ref=$GITHUB_REF (release signing/publishing is main-only)"
+            if gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee "$BUILD_LOG"; then
+              cp app/build/outputs/apk/debug/app-debug.apk ../GitBuild.apk
+            else
+              BUILD_STATUS=$?
+            fi
+          else
+            echo "Release build: protected release branch main"
+            if gradle :app:assembleRelease --no-daemon --stacktrace 2>&1 | tee "$BUILD_LOG"; then
+              cp app/build/outputs/apk/release/app-release.apk ../GitBuild.apk
+            else
+              BUILD_STATUS=$?
+            fi
+          fi
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            {
+              echo "## Android build diagnostics"
+              echo '```text'
+              grep -E -i -B 8 -A 18 'FAILURE:|What went wrong:|error:|exception|Could not|failed' "$BUILD_LOG" | tail -n 240 || tail -n 240 "$BUILD_LOG"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Android build failed::See Android build diagnostics in the workflow summary."
+            exit "$BUILD_STATUS"
+          fi
+
+      - name: Verify and prepare APK
+        run: |
+          set -euo pipefail
+          ls -lh GitBuild.apk
+          unzip -l GitBuild.apk | grep -E 'assets/(index.html|icon.png)'
+          mkdir -p "$RUNNER_TEMP/gitbuild-apk-check"
+          unzip -q GitBuild.apk 'assets/index.html' -d "$RUNNER_TEMP/gitbuild-apk-check"
+          test -s "$RUNNER_TEMP/gitbuild-apk-check/assets/index.html"
+          # Release signature verification only on the protected branch.
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs GitBuild.apk
+          fi
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'GitBuild-release-apk' || 'GitBuild-debug-apk' }}
+          path: GitBuild.apk
+          if-no-files-found: error
+
+  # Publishing is a separate job so that `contents: write` is only ever
+  # granted on the protected release branch. It never runs for other
+  # branches or pull requests; those get the debug artifact above only.
+  publish:
+    needs: apk
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: GitBuild-release-apk
+
+      - name: Publish update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GITBUILD_VERSION_CODE: ${{ needs.apk.outputs.version_code }}
+          GITBUILD_VERSION_NAME: ${{ needs.apk.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          test -f GitBuild.apk
+          TAG="apk-v${GITBUILD_VERSION_CODE}"
+          TITLE="GitBuild ${GITBUILD_VERSION_NAME}"
+          NOTES=$(printf 'GitBuild %s (versionCode %s)\n\n- Signed Release APK for direct installation and in-app updates.\n- Install this APK over the previous GitBuild release; do not uninstall first.\n- Build commit: %s\n' "$GITBUILD_VERSION_NAME" "$GITBUILD_VERSION_CODE" "$GITHUB_SHA")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" GitBuild.apk --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" GitBuild.apk --title "$TITLE" --notes "$NOTES" --latest
+          fi
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/GitBuild.apk"
+          echo "APK_URL=$APK_URL" >> "$GITHUB_ENV"
+          echo "رابط التثبيت المباشر: $APK_URL"
+
+      - name: Summary
+        env:
+          GITBUILD_VERSION_CODE: ${{ needs.apk.outputs.version_code }}
+          GITBUILD_VERSION_NAME: ${{ needs.apk.outputs.version_name }}
+        run: |
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/apk-v${GITBUILD_VERSION_CODE}/GitBuild.apk"
+          {
+            echo "## GitBuild APK جاهز"
+            echo ""
+            echo "- الإصدار: ${GITBUILD_VERSION_NAME} (versionCode ${GITBUILD_VERSION_CODE})"
+            echo "- رابط التثبيت المباشر: ${APK_URL}"
+            echo "- Signed Release APK published from protected release branch: main."
+          } >> "$GITHUB_STEP_SUMMARY"
