@@ -94,3 +94,15 @@ Why the merge was stopped:
 3. Re-run tests (`npm test`) and confirm the Android workflow still gates signing/publishing to `main` only.
 4. Merge PR #1 through the PR (now required by the `main` ruleset). Expect the push to `main` to trigger the Android release signing/publishing path — that is the protected release branch behavior.
 5. Deploy the Worker only as a separate, explicit step after verifying `wrangler.toml` bindings/secrets. This handoff did not deploy anything.
+
+
+## Update — integration branch extraction (2026-12-17)
+
+- Created `integration/merge-resolved-2026-12-17` from `main` (`a570e62`).
+- The owner then provided a ZIP containing the 48-file resolved tree (deployed ~52KB Worker, workflow/base64 fixes, this HANDOFF). GitHub web upload does not extract ZIPs, so, with explicit approval, a temporary branch-scoped workflow was used:
+  - ZIP committed to the integration branch only, then `.github/workflows/unzip-merge-temp.yml` was added on that branch only (push-triggered only for `integration/merge-resolved-2026-12-17`, `contents: write` for that job only).
+  - Actions run `50139145227` extracted the ZIP (asserted 48 files, no symlinks, key files present), deleted the ZIP and the temporary workflow itself, and committed the resolved tree as `github-actions[bot]` in `6f2d8a7`.
+  - The temporary workflow no longer exists in the tree. No other Actions settings were changed.
+- Verified on the integration branch before PR: `cloudflare/src/index.js` is 1,057 lines / 50.6 KB (the deployed ~52KB Worker, not arena 91.7 KB and not main 6.36 KB); `gitbuild-design.html` is unchanged from `main`; README/icon, Android workflow gate, base64 fix, and HANDOFF are present from the resolved tree.
+- Cloudflare settings: still none changed. No Worker deploy was performed at any point.
+- Next step in this update: open a PR from `integration/merge-resolved-2026-12-17` to `main`, merge it normally through the PR (required by the main ruleset), close PR #1 as superseded, and verify `main` plus workflow health. Merging to `main` is expected to trigger the Android release signing/publishing path because `main` is the protected release branch.
