@@ -17,3 +17,4 @@ GITHUB_CLIENT_ID = "Ov23liJqt4kN5G7wnnyn"
 #   wrangler secret put OWNER_CODE_HASH   # SHA-256 hex of the owner activation code
 #   wrangler secret put USER_CODE_HASH    # SHA-256 hex of the user activation code
 #   wrangler secret put ADMIN_SECRET      # random string for owner-only admin endpoints
+#   wrangler secret put TOKEN_ENCRYPTION_KEY  # random 64-hex, AES-GCM key for the stored GitHub access token
